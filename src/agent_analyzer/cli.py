@@ -287,7 +287,7 @@ def _cmd_audit(ns: argparse.Namespace) -> int:
     db_path: str | Path = ns.db if ns.db is not None else ":memory:"
     warnings: list[str] = []
 
-    with CanonicalStore(db_path) as store:
+    with CanonicalStore(db_path, enable_fts=ns.db is not None) as store:
         target_session_id: str | None = ns.session_id
 
         # If auditing from a file DB and --session already exists with no --dir, skip discovery
