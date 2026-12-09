@@ -34,16 +34,19 @@ _TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "multi_replace_file_content": "file_write",
     "notebookedit": "file_write",
     "apply_patch": "file_write",
+    "replace": "file_write",
     # File search / listing
     "glob": "file_search",
     "grep": "file_search",
     "ls": "file_search",
     "list_dir": "file_search",
+    "list_directory": "file_search",
     "find_by_name": "file_search",
     "grep_search": "file_search",
     # Shell
     "bash": "shell",
     "run_command": "shell",
+    "run_shell_command": "shell",
     "local_shell_call": "shell",
     "shell": "shell",
     "exec": "shell",
@@ -52,6 +55,7 @@ _TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "websearch": "web_search",
     "web_search": "web_search",
     "search_web": "web_search",
+    "google_web_search": "web_search",
     # Web fetch
     "webfetch": "web_fetch",
     "web_fetch": "web_fetch",
@@ -65,7 +69,7 @@ _TOOL_CATEGORIES: dict[str, ToolCategory] = {
 }
 
 _WRITE_CREATE_TOOLS = {"write", "write_file", "write_to_file"}
-_SEARCH_LIST_TOOLS = {"ls", "list_dir"}
+_SEARCH_LIST_TOOLS = {"ls", "list_dir", "list_directory"}
 
 
 def categorize_tool(tool_name: str) -> tuple[ToolCategory, bool]:
@@ -223,6 +227,7 @@ def extract_facts(
     elif category == "file_search":
         path_raw = (
             args.get("path")
+            or args.get("dir_path")
             or args.get("SearchPath")
             or args.get("SearchDirectory")
             or args.get("DirectoryPath")

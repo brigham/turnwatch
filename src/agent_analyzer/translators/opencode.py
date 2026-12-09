@@ -489,7 +489,7 @@ class OpenCodeTranslator:
                                             ended_at = _ms_to_iso(e_ms)
                                         if isinstance(s_ms, (int, float)) and isinstance(e_ms, (int, float)):
                                             duration_ms = max(0, int(e_ms - s_ms))
-                                        ignore_all("Tool timing metadata", st_time)
+                                        ignore("OpenCode tool timing auxiliary fields", st_time, "compacted")
 
                                     meta = state.get("metadata")
                                     if isinstance(meta, dict):

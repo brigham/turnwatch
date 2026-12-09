@@ -299,7 +299,9 @@ class ClaudeTranslator:
                     ai_title = rec.get("aiTitle")
                     if isinstance(ai_title, str) and ai_title:
                         session_title = ai_title
-                    ignore_all("Non-conversational title metadata", rec)
+                    ignore("Claude ai-title envelope fields", rec, "sessionId", "customTitle")
+                    if tracker is not None:
+                        tracker.collect(rec, "ai-title")
                     continue
 
                 if rec_type in _IGNORED_RECORD_TYPES:

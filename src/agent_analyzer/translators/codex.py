@@ -225,11 +225,35 @@ class CodexTranslator:
                             branch = git_info.get("branch")
                             if isinstance(branch, str) and branch:
                                 session_branch = branch
-                            ignore_all("Git commit/repo metadata beyond branch", git_info)
+                            ignore(
+                                "Git metadata beyond branch",
+                                git_info,
+                                "commit_hash",
+                                "repository_url",
+                            )
                         parent_tid = payload.get("parent_thread_id")
                         if isinstance(parent_tid, str) and parent_tid:
                             parent_session_id = f"{self.name}:{parent_tid}"
-                        ignore_all("Codex session_meta configuration/identity fields", payload)
+                        ignore(
+                            "Codex session_meta configuration/identity fields",
+                            payload,
+                            "account_scoped",
+                            "base_instructions",
+                            "cli_version",
+                            "context_window",
+                            "creator_account_id",
+                            "creator_user_id",
+                            "history_mode",
+                            "id",
+                            "model_provider",
+                            "multi_agent_version",
+                            "originator",
+                            "runtime_workspace_roots",
+                            "session_id",
+                            "source",
+                            "thread_source",
+                            "timestamp",
+                        )
 
                 elif rec_type == "turn_context":
                     if isinstance(payload, dict):
@@ -239,7 +263,25 @@ class CodexTranslator:
                         model = payload.get("model")
                         if isinstance(model, str) and model:
                             session_model = model
-                        ignore_all("Codex turn_context sandbox/permission configuration", payload)
+                        ignore(
+                            "Codex turn_context sandbox/permission configuration",
+                            payload,
+                            "active_permission_profile",
+                            "approval_policy",
+                            "approvals_reviewer",
+                            "comp_hash",
+                            "cyber_access_program",
+                            "disabled_plugin_ids",
+                            "effort",
+                            "file_system_sandbox_policy",
+                            "multi_agent_version",
+                            "permission_profile",
+                            "realtime_active",
+                            "root_turn_id",
+                            "sandbox_policy",
+                            "summary",
+                            "turn_id",
+                        )
 
                 elif rec_type in ("token_usage_record", "world_state"):
                     ignore_all("Codex telemetry/world_state snapshot", payload)
@@ -258,7 +300,16 @@ class CodexTranslator:
                                         ended_at=comp_at,
                                     )
                                 )
-                            ignore_all("Codex task_complete timing/summary metadata", payload)
+                            ignore(
+                                "Codex task_complete timing/summary metadata",
+                                payload,
+                                "duration_ms",
+                                "last_agent_message",
+                                "root_turn_id",
+                                "started_at",
+                                "time_to_first_token_ms",
+                                "turn_id",
+                            )
                         elif ptype == "user_message":
                             msg_text = payload.get("message")
                             if isinstance(msg_text, str) and msg_text.strip() and not _is_synthetic_prompt(msg_text):
@@ -274,7 +325,7 @@ class CodexTranslator:
                                         ended_at=ts if isinstance(ts, str) else None,
                                     )
                                 )
-                            ignore_all("Codex user_message event fields", payload)
+                            ignore("Codex user_message auxiliary fields", payload, "images", "local_images", "kind")
                         elif ptype in _IGNORED_EVENT_MSG_TYPES:
                             ignore_all("Codex streaming/lifecycle event", payload)
                         else:
@@ -376,7 +427,14 @@ class CodexTranslator:
                                 args_dict["command"] = cmd
                             if action.get("working_directory"):
                                 args_dict["working_directory"] = action.get("working_directory")
-                            ignore_all("local_shell_call action payload preserved in args_json", action)
+                            ignore(
+                                "local_shell_call action execution options",
+                                action,
+                                "type",
+                                "timeout_ms",
+                                "env",
+                                "user",
+                            )
 
                         tool_seq += 1
                         native_call_id = str(call_id_raw) if call_id_raw else str(tool_seq)
@@ -405,7 +463,7 @@ class CodexTranslator:
                             q = action.get("query")
                             if isinstance(q, str):
                                 query = q
-                            ignore_all("web_search_call action metadata", action)
+                            ignore("web_search_call action type field", action, "type")
                         args_dict = {"query": query} if query else {}
 
                         tool_seq += 1
