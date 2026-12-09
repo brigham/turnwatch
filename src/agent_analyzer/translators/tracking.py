@@ -168,9 +168,15 @@ def ignore(reason: str, obj: Any, *keys: str) -> None:
 
 
 def ignore_all(reason: str, obj: Any) -> None:
-    """Explicitly mark an entire JSON object (and subtree) as intentionally opaque."""
+    """Explicitly mark an entire JSON object or list subtree as intentionally opaque."""
     del reason
     if type(obj) is dict:
         return
     if isinstance(obj, TrackedDict):
         obj.ignore_all()
+    elif isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, TrackedDict):
+                item.ignore_all()
+            elif isinstance(item, list):
+                ignore_all("", item)

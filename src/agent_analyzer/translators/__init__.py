@@ -8,9 +8,13 @@ from pathlib import Path
 from agent_analyzer.models import SourceCandidate
 from agent_analyzer.translators.base import HarnessTranslator
 from agent_analyzer.translators.claude import ClaudeTranslator
+from agent_analyzer.translators.codex import CodexTranslator
+from agent_analyzer.translators.opencode import OpenCodeTranslator
 
 _REGISTRY: dict[str, HarnessTranslator] = {
     "claude": ClaudeTranslator(),
+    "codex": CodexTranslator(),
+    "opencode": OpenCodeTranslator(),
 }
 
 

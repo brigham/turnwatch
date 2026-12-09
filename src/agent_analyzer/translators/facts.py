@@ -111,6 +111,7 @@ def summarize_args(tool_name: str, category: ToolCategory, args: dict[str, Any])
     if category in ("file_read", "file_write"):
         path = (
             args.get("file_path")
+            or args.get("filePath")
             or args.get("path")
             or args.get("Path")
             or args.get("TargetFile")
@@ -158,6 +159,7 @@ def extract_facts(
     if category == "file_read":
         path_raw = (
             args.get("file_path")
+            or args.get("filePath")
             or args.get("path")
             or args.get("Path")
             or args.get("AbsolutePath")
@@ -197,6 +199,7 @@ def extract_facts(
         else:
             path_raw = (
                 args.get("file_path")
+                or args.get("filePath")
                 or args.get("path")
                 or args.get("Path")
                 or args.get("TargetFile")
