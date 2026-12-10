@@ -1,4 +1,4 @@
-"""SQLite DDL for the AgentAnalyzer canonical schema (v1)."""
+"""SQLite DDL for the turnwatch canonical schema (v1)."""
 
 SCHEMA_VERSION = "1"
 

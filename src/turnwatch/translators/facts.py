@@ -7,13 +7,13 @@ import os
 from typing import Any
 from urllib.parse import urlparse
 
-from agent_analyzer.models import (
+from turnwatch.models import (
     FileAccessRecord,
     FileMode,
     NetworkAccessRecord,
     ToolCategory,
 )
-from agent_analyzer.translators.shell_parser import extract_shell_facts
+from turnwatch.translators.shell_parser import extract_shell_facts
 
 # Canonical category mapping across harnesses (lowercased tool names)
 _TOOL_CATEGORIES: dict[str, ToolCategory] = {

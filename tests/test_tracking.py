@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
-from agent_analyzer.translators.tracking import (
+from turnwatch.translators.tracking import (
     SchemaTracker,
     TrackedDict,
     ignore,

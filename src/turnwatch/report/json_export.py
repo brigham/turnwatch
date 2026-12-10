@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import json
 from typing import Any
 
-from agent_analyzer.audit import AuditedSession, AuditedToolCall, AuditedTurn, AuditReport
+from turnwatch.audit import AuditedSession, AuditedToolCall, AuditedTurn, AuditReport
 
 JSON_SCHEMA_VERSION = "1.0"
 

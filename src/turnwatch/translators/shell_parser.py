@@ -7,7 +7,7 @@ import os
 import re
 import shlex
 
-from agent_analyzer.models import FileMode
+from turnwatch.models import FileMode
 
 _HEREDOC_START_RE = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
 _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")

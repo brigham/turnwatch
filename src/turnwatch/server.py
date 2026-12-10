@@ -1,4 +1,4 @@
-"""Local read-only HTTP + SSE server for the real-time AgentAnalyzer visualizer."""
+"""Local read-only HTTP + SSE server for the real-time turnwatch visualizer."""
 
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from agent_analyzer.audit import audit_session
-from agent_analyzer.models import SourceCandidate
-from agent_analyzer.policy import AuditPolicy, DOMAIN_PRESETS, MissingRootError
-from agent_analyzer.report import export_json
-from agent_analyzer.store import CanonicalStore
-from agent_analyzer.translators import available_harnesses, discover_candidates, get_translator
+from turnwatch.audit import audit_session
+from turnwatch.models import SourceCandidate
+from turnwatch.policy import AuditPolicy, DOMAIN_PRESETS, MissingRootError
+from turnwatch.report import export_json
+from turnwatch.store import CanonicalStore
+from turnwatch.translators import available_harnesses, discover_candidates, get_translator
 
 DEFAULT_PORT = 61484
 DEFAULT_HOST = "127.0.0.1"
@@ -62,7 +62,7 @@ class VisualizerState:
             return
         self._watcher_thread = threading.Thread(
             target=self._watch_loop,
-            name="agent-analyzer-watcher",
+            name="turnwatch-watcher",
             daemon=True,
         )
         self._watcher_thread.start()
@@ -346,7 +346,7 @@ def _load_static_asset(name: str) -> tuple[bytes, str] | None:
     }
     if name not in content_types:
         return None
-    asset = importlib_resources.files("agent_analyzer.web").joinpath(name)
+    asset = importlib_resources.files("turnwatch.web").joinpath(name)
     if not asset.is_file():
         return None
     return asset.read_bytes(), content_types[name]

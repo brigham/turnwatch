@@ -1,4 +1,4 @@
-"""CLI entrypoint for AgentAnalyzer."""
+"""CLI entrypoint for turnwatch."""
 
 from __future__ import annotations
 
@@ -8,25 +8,25 @@ import json
 from pathlib import Path
 import sys
 
-from agent_analyzer.audit import audit_session
-from agent_analyzer.policy import (
+from turnwatch.audit import audit_session
+from turnwatch.policy import (
     DEFAULT_DOMAIN_PRESETS,
     DEFAULT_EXTERNAL_PATHS,
     AuditPolicy,
     MissingRootError,
     load_config,
 )
-from agent_analyzer.report import export_json, render_terminal
-from agent_analyzer.store import CanonicalStore
-from agent_analyzer.translators import available_harnesses, discover_candidates, get_translator
-from agent_analyzer.translators.tracking import SchemaTracker
+from turnwatch.report import export_json, render_terminal
+from turnwatch.store import CanonicalStore
+from turnwatch.translators import available_harnesses, discover_candidates, get_translator
+from turnwatch.translators.tracking import SchemaTracker
 
 _SUBCOMMANDS = {"audit", "sessions", "ingest", "search", "serve"}
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="agent-analyzer",
+        prog="turnwatch",
         description="Deterministic, zero-AI, read-only multi-harness AI agent turn auditor.",
     )
     sub = parser.add_subparsers(dest="command")
@@ -133,7 +133,7 @@ def _add_policy_args(p: argparse.ArgumentParser) -> None:
 
 
 def _normalize_argv(argv: Sequence[str]) -> list[str]:
-    """Allow `agent-analyzer --last` without explicitly typing `audit`."""
+    """Allow `turnwatch --last` without explicitly typing `audit`."""
     args = list(argv)
     if not args:
         return ["audit"]
@@ -378,7 +378,7 @@ def _cmd_audit(ns: argparse.Namespace) -> int:
 
 def _cmd_serve(ns: argparse.Namespace) -> int:
     import webbrowser
-    from agent_analyzer.server import VisualizerState, create_server
+    from turnwatch.server import VisualizerState, create_server
 
     policy = _build_policy(ns)
     db_path: str | Path = ns.db if ns.db is not None else ":memory:"
@@ -395,7 +395,7 @@ def _cmd_serve(ns: argparse.Namespace) -> int:
         server = create_server(state, host=ns.host, port=ns.port)
         url = f"http://{ns.host}:{server.server_port}/"
         state.start_watcher()
-        print(f"AgentAnalyzer visualizer listening on {url} (Ctrl+C to stop)")
+        print(f"turnwatch visualizer listening on {url} (Ctrl+C to stop)")
         if ns.open_browser:
             webbrowser.open(url)
         try:

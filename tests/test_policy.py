@@ -6,15 +6,15 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from agent_analyzer.models import FileAccessRecord, NetworkAccessRecord
-from agent_analyzer.policy import (
+from turnwatch.models import FileAccessRecord, NetworkAccessRecord
+from turnwatch.policy import (
     AuditPolicy,
     MissingRootError,
     evaluate_file_access,
     evaluate_network_access,
     load_config,
 )
-from agent_analyzer.policy.evaluator import compile_search_patterns, resolve_effective_root
+from turnwatch.policy.evaluator import compile_search_patterns, resolve_effective_root
 
 
 class PolicyTests(unittest.TestCase):

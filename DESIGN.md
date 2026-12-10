@@ -1,6 +1,6 @@
-# AgentAnalyzer Architecture & API Design
+# turnwatch Architecture & API Design
 
-This document defines the package layout, internal module contracts, CLI surface, and vertical-slice build plan for **AgentAnalyzer** (see [SPEC.md](SPEC.md) for requirements and [FORMAT.md](FORMAT.md) for the canonical SQLite/JSON schemas).
+This document defines the package layout, internal module contracts, CLI surface, and vertical-slice build plan for **turnwatch** (see [SPEC.md](SPEC.md) for requirements and [FORMAT.md](FORMAT.md) for the canonical SQLite/JSON schemas).
 
 ---
 
@@ -9,15 +9,15 @@ This document defines the package layout, internal module contracts, CLI surface
 Zero external runtime dependencies; requires Python `>=3.11` (uses stdlib `sqlite3`, `tomllib`, `argparse`, `json`, `urllib.parse`, `re`, `pathlib`, `dataclasses`).
 
 ```text
-AgentAnalyzer/
+turnwatch/
 ├── SPEC.md
 ├── FORMAT.md
 ├── DESIGN.md
-├── pyproject.toml                   # package metadata + console_script `agent-analyzer`
+├── pyproject.toml                   # package metadata + console_script `turnwatch`
 ├── src/
-│   └── agent_analyzer/
+│   └── turnwatch/
 │       ├── __init__.py
-│       ├── __main__.py              # `python -m agent_analyzer`
+│       ├── __main__.py              # `python -m turnwatch`
 │       ├── models.py                # canonical dataclasses (Source, Session, Turn, ToolCall, FileAccess, NetworkAccess, Cursor)
 │       ├── store/
 │       │   ├── __init__.py
@@ -37,7 +37,7 @@ AgentAnalyzer/
 │       ├── policy/
 │       │   ├── __init__.py
 │       │   ├── presets.py           # built-in domain allowlists (`package-managers`, `vcs`, `docs`) & default external paths
-│       │   ├── config.py            # TOML config loader (~/.config/agent-analyzer/config.toml or --config)
+│       │   ├── config.py            # TOML config loader (~/.config/turnwatch/config.toml or --config)
 │       │   └── evaluator.py         # deterministic OOB path, OOB domain, and search-string cheating evaluators
 │       ├── audit.py                 # AuditEngine: session/turn query + subagent roll-up + policy evaluation -> AuditReport
 │       ├── report/
@@ -178,20 +178,20 @@ For SQLite sources (OpenCode), `tracker.check_sqlite_schema(conn, read_tables, i
 
 ## 3. CLI Surface
 
-Default invocation requires no subcommand for the common case (`agent-analyzer --last`). Subcommands handle secondary workflows cleanly:
+Default invocation requires no subcommand for the common case (`turnwatch --last`). Subcommands handle secondary workflows cleanly:
 
 ```text
 # Default: auto-discover most recently modified session across all harnesses and audit it
-agent-analyzer [audit] [OPTIONS]
+turnwatch [audit] [OPTIONS]
 
 # List discovered sessions across harnesses (sorted by mtime)
-agent-analyzer sessions [--harness NAME] [--dir PATH ...] [--limit N] [--json]
+turnwatch sessions [--harness NAME] [--dir PATH ...] [--limit N] [--json]
 
 # Ingest logs into a persistent SQLite DB without printing an audit report
-agent-analyzer ingest --db PATH [--harness NAME] [--dir PATH ...] [--all] [--warn-unhandled]
+turnwatch ingest --db PATH [--harness NAME] [--dir PATH ...] [--all] [--warn-unhandled]
 
 # Search across ingested sessions (FTS5 / regex on search queries or tool calls)
-agent-analyzer search --db PATH [--query PATTERN] [--tool NAME] [--oob-only] [--json]
+turnwatch search --db PATH [--query PATTERN] [--tool NAME] [--oob-only] [--json]
 ```
 
 ### Core `audit` Options
@@ -211,7 +211,7 @@ agent-analyzer search --db PATH [--query PATTERN] [--tool NAME] [--oob-only] [--
 | `--flag-search PATTERN` | Flag web search queries matching this regex/substring for cheating detection (repeatable) |
 | `--search-blocklist FILE` | Load newline-delimited search cheating patterns from file |
 | `--no-rollup` | Audit only the selected session without rolling up spawned subagents |
-| `--config FILE` | Load policy defaults from a TOML file (defaults to `~/.config/agent-analyzer/config.toml` if present) |
+| `--config FILE` | Load policy defaults from a TOML file (defaults to `~/.config/turnwatch/config.toml` if present) |
 | `--json` / `--export-json FILE` | Emit canonical `schema_version: "1.0"` JSON to stdout or file |
 | `--warn-unhandled` | Enable schema-drift tracking and print deduplicated unread-key / unknown-column warnings to stderr |
 

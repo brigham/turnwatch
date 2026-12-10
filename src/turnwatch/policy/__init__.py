@@ -1,7 +1,7 @@
 """OOB path, network allowlist, and search cheating-detection policies."""
 
-from agent_analyzer.policy.config import load_config
-from agent_analyzer.policy.evaluator import (
+from turnwatch.policy.config import load_config
+from turnwatch.policy.evaluator import (
     AuditPolicy,
     EvaluatedFileAccess,
     EvaluatedNetworkAccess,
@@ -9,7 +9,7 @@ from agent_analyzer.policy.evaluator import (
     evaluate_file_access,
     evaluate_network_access,
 )
-from agent_analyzer.policy.presets import (
+from turnwatch.policy.presets import (
     DEFAULT_DOMAIN_PRESETS,
     DEFAULT_EXTERNAL_PATHS,
     DOMAIN_PRESETS,

@@ -6,9 +6,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
-from agent_analyzer.models import SourceCandidate
-from agent_analyzer.store.db import CanonicalStore
-from agent_analyzer.translators.tracking import SchemaTracker
+from turnwatch.models import SourceCandidate
+from turnwatch.store.db import CanonicalStore
+from turnwatch.translators.tracking import SchemaTracker
 
 
 class HarnessTranslator(Protocol):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agent_analyzer.audit import AuditedSession, AuditedToolCall, AuditedTurn, AuditReport
+from turnwatch.audit import AuditedSession, AuditedToolCall, AuditedTurn, AuditReport
 
 
 def render_terminal(report: AuditReport) -> str:

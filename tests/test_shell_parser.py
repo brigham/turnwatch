@@ -7,8 +7,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from agent_analyzer.translators.facts import extract_facts
-from agent_analyzer.translators.shell_parser import extract_shell_facts
+from turnwatch.translators.facts import extract_facts
+from turnwatch.translators.shell_parser import extract_shell_facts
 
 
 class ShellParserTests(unittest.TestCase):

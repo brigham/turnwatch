@@ -11,9 +11,9 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from agent_analyzer.policy import AuditPolicy, MissingRootError
-from agent_analyzer.server import VisualizerState, _load_static_asset, create_server
-from agent_analyzer.store import CanonicalStore
+from turnwatch.policy import AuditPolicy, MissingRootError
+from turnwatch.server import VisualizerState, _load_static_asset, create_server
+from turnwatch.store import CanonicalStore
 
 
 def _jsonl(records: list[dict[str, object]]) -> str:
@@ -202,7 +202,7 @@ class VisualizerServerTests(unittest.TestCase):
                 try:
                     with urlopen(f"http://127.0.0.1:{port}/") as r:
                         self.assertEqual(r.status, 200)
-                        self.assertIn(b"AgentAnalyzer", r.read())
+                        self.assertIn(b"turnwatch", r.read())
 
                     with urlopen(f"http://127.0.0.1:{port}/api/presets") as r:
                         presets = json.loads(r.read())

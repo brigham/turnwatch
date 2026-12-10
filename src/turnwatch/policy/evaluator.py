@@ -7,8 +7,8 @@ from fnmatch import fnmatchcase
 import os
 import re
 
-from agent_analyzer.models import FileAccessRecord, NetworkAccessRecord
-from agent_analyzer.policy.presets import (
+from turnwatch.models import FileAccessRecord, NetworkAccessRecord
+from turnwatch.policy.presets import (
     DEFAULT_DOMAIN_PRESETS,
     DEFAULT_EXTERNAL_PATHS,
     DOMAIN_PRESETS,

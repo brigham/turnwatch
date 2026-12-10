@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
-from agent_analyzer.models import (
+from turnwatch.models import (
     AssistantMessageRecord,
     FileAccessRecord,
     NetworkAccessRecord,
@@ -17,7 +17,7 @@ from agent_analyzer.models import (
     TurnRecord,
     UsageEventRecord,
 )
-from agent_analyzer.store.schema import CORE_DDL, FTS_DDL, SCHEMA_VERSION
+from turnwatch.store.schema import CORE_DDL, FTS_DDL, SCHEMA_VERSION
 
 
 class CanonicalStore:
@@ -58,7 +58,7 @@ class CanonicalStore:
             (SCHEMA_VERSION,),
         )
         self.conn.execute(
-            "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('format', 'agent-analyzer')"
+            "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('format', 'turnwatch')"
         )
 
     def close(self) -> None:

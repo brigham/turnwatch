@@ -1,6 +1,6 @@
-# AgentAnalyzer Real-Time Visualizer
+# turnwatch Real-Time Visualizer
 
-A standalone, zero-build, local web inspector served by `agent-analyzer serve` on `127.0.0.1:61484` (allocated via `/Users/brigham/Projects/PortRegistry/`).
+A standalone, zero-build, local web inspector served by `turnwatch serve` on `127.0.0.1:61484` (allocated via `/Users/brigham/Projects/PortRegistry/`).
 
 ## Design Principles
 - **Restrained developer tool:** Neutral light/dark palettes via `prefers-color-scheme`, system sans-serif UI typography, monospace strictly for paths, commands, URLs, and raw JSON.
@@ -9,7 +9,7 @@ A standalone, zero-build, local web inspector served by `agent-analyzer serve` o
 - **Asymmetric layout:** Collapsible left session rail (~240px), thin single-line control bar, large primary turn/tool-call canvas, and an on-demand right-side detail inspector when a tool call is selected.
 
 ## Endpoints
-- `GET /` (`index.html`, `styles.css`, `app.js`) — static zero-build frontend bundled in `src/agent_analyzer/web/`.
+- `GET /` (`index.html`, `styles.css`, `app.js`) — static zero-build frontend bundled in `src/turnwatch/web/`.
 - `GET /api/presets` — built-in domain presets and initial policy defaults from CLI / TOML config.
 - `GET /api/sessions` — discovered sessions across harnesses sorted by `mtime_ns`.
 - `GET /api/audit` — canonical `schema_version: "1.0"` JSON from `export_json(audit_session(...))` (returns HTTP 422 `{error: "missing_root"}` if OOB path checks require `--root`).

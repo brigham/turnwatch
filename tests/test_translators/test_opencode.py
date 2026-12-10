@@ -8,11 +8,11 @@ import sqlite3
 import tempfile
 import unittest
 
-from agent_analyzer.audit import audit_session
-from agent_analyzer.policy import AuditPolicy
-from agent_analyzer.store import CanonicalStore
-from agent_analyzer.translators.opencode import OpenCodeTranslator
-from agent_analyzer.translators.tracking import SchemaTracker
+from turnwatch.audit import audit_session
+from turnwatch.policy import AuditPolicy
+from turnwatch.store import CanonicalStore
+from turnwatch.translators.opencode import OpenCodeTranslator
+from turnwatch.translators.tracking import SchemaTracker
 
 
 class OpenCodeTranslatorTests(unittest.TestCase):

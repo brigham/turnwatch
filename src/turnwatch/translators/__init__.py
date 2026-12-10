@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from agent_analyzer.models import SourceCandidate
-from agent_analyzer.translators.antigravity import AntigravityTranslator
-from agent_analyzer.translators.base import HarnessTranslator
-from agent_analyzer.translators.claude import ClaudeTranslator
-from agent_analyzer.translators.codex import CodexTranslator
-from agent_analyzer.translators.gemini import GeminiTranslator
-from agent_analyzer.translators.opencode import OpenCodeTranslator
+from turnwatch.models import SourceCandidate
+from turnwatch.translators.antigravity import AntigravityTranslator
+from turnwatch.translators.base import HarnessTranslator
+from turnwatch.translators.claude import ClaudeTranslator
+from turnwatch.translators.codex import CodexTranslator
+from turnwatch.translators.gemini import GeminiTranslator
+from turnwatch.translators.opencode import OpenCodeTranslator
 
 _REGISTRY: dict[str, HarnessTranslator] = {
     "antigravity": AntigravityTranslator(),

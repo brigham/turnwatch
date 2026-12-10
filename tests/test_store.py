@@ -6,14 +6,14 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from agent_analyzer.models import (
+from turnwatch.models import (
     NetworkAccessRecord,
     SessionRecord,
     SourceRecord,
     ToolCallRecord,
     TurnRecord,
 )
-from agent_analyzer.store import CanonicalStore
+from turnwatch.store import CanonicalStore
 
 
 class CanonicalStoreTests(unittest.TestCase):

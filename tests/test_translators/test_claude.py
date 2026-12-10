@@ -9,13 +9,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from agent_analyzer.audit import audit_session
-from agent_analyzer.cli import main as cli_main
-from agent_analyzer.policy import AuditPolicy
-from agent_analyzer.report import export_json
-from agent_analyzer.store import CanonicalStore
-from agent_analyzer.translators.claude import ClaudeTranslator
-from agent_analyzer.translators.tracking import SchemaTracker
+from turnwatch.audit import audit_session
+from turnwatch.cli import main as cli_main
+from turnwatch.policy import AuditPolicy
+from turnwatch.report import export_json
+from turnwatch.store import CanonicalStore
+from turnwatch.translators.claude import ClaudeTranslator
+from turnwatch.translators.tracking import SchemaTracker
 
 
 def _jsonl(records: list[dict[str, object]]) -> str:

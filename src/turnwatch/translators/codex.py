@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from agent_analyzer.models import (
+from turnwatch.models import (
     AssistantMessageRecord,
     SessionRecord,
     SourceCandidate,
@@ -20,9 +20,9 @@ from agent_analyzer.models import (
     TurnRecord,
     UsageEventRecord,
 )
-from agent_analyzer.store.db import CanonicalStore
-from agent_analyzer.translators.facts import cap_output, categorize_tool, extract_facts, summarize_args
-from agent_analyzer.translators.tracking import SchemaTracker, ignore, ignore_all, parse_json
+from turnwatch.store.db import CanonicalStore
+from turnwatch.translators.facts import cap_output, categorize_tool, extract_facts, summarize_args
+from turnwatch.translators.tracking import SchemaTracker, ignore, ignore_all, parse_json
 
 _IGNORED_EVENT_MSG_TYPES: dict[str, str] = {
     "token_count": "Token usage and rate limit telemetry",

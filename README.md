@@ -1,4 +1,4 @@
-# AgentAnalyzer
+# turnwatch
 
 A 100% deterministic, zero-AI, read-only local CLI tool to audit AI coding agent turns across multiple harnesses.
 
@@ -26,44 +26,44 @@ pip install -e .
 Or run directly without installing:
 
 ```bash
-PYTHONPATH=src python3 -m agent_analyzer --help
+PYTHONPATH=src python3 -m turnwatch --help
 ```
 
 ## Quick Start
 
 ```bash
 # Audit the most recent turn of the most recently modified session across all harnesses
-agent-analyzer --last
+turnwatch --last
 
 # Audit a specific harness
-agent-analyzer --harness codex --last
-agent-analyzer --harness opencode --last
-agent-analyzer --harness antigravity --root /path/to/repo --last
+turnwatch --harness codex --last
+turnwatch --harness opencode --last
+turnwatch --harness antigravity --root /path/to/repo --last
 
 # Emit canonical JSON (flat top-level sessions[] + subagent_session_ids)
-agent-analyzer --last --json
+turnwatch --last --json
 
 # Flag web searches matching cheating/benchmark patterns + add built-in domain presets
-agent-analyzer --last --allow-preset vcs --allow-preset docs --flag-search "benchmark-x" --flag-search "answer key"
+turnwatch --last --allow-preset vcs --allow-preset docs --flag-search "benchmark-x" --flag-search "answer key"
 
 # Isolate main session without rolling up spawned subagents
-agent-analyzer --last --no-rollup
+turnwatch --last --no-rollup
 
 # List recently discovered sessions across harnesses
-agent-analyzer sessions --limit 10
+turnwatch sessions --limit 10
 
 # Persist to a WAL SQLite DB (fast incremental updates) and search via FTS5
-agent-analyzer ingest --db ./audit.db --all
-agent-analyzer search --db ./audit.db --query "benchmark"
+turnwatch ingest --db ./audit.db --all
+turnwatch search --db ./audit.db --query "benchmark"
 
 # Detect schema drift / new harness fields (near-zero overhead when omitted)
-agent-analyzer --last --warn-unhandled
+turnwatch --last --warn-unhandled
 
 # Launch the real-time web visualizer (http://127.0.0.1:61484/)
-agent-analyzer serve --open
+turnwatch serve --open
 ```
 
-## Policy Configuration (`~/.config/agent-analyzer/config.toml`)
+## Policy Configuration (`~/.config/turnwatch/config.toml`)
 
 Optional TOML config file (or pass `--config <path>`):
 

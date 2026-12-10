@@ -1,6 +1,6 @@
 # Canonical Format Specification (v1)
 
-This document defines the canonical data model for **AgentAnalyzer**:
+This document defines the canonical data model for **turnwatch**:
 1. **SQLite schema** (primary store: supports `:memory:` for one-off CLI runs and file-backed WAL mode for caching, cross-session querying, and future real-time visualization).
 2. **JSON export schema** (interchange format for scripts, `jq`, and external tools that don't want to integrate with SQLite).
 
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS schema_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
--- Seed: ('schema_version', '1'), ('format', 'agent-analyzer')
+-- Seed: ('schema_version', '1'), ('format', 'turnwatch')
 
 -- Per-source ingestion watermarks for incremental / real-time tailing
 CREATE TABLE IF NOT EXISTS sources (

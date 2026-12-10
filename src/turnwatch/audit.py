@@ -5,14 +5,14 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from agent_analyzer.models import (
+from turnwatch.models import (
     AssistantMessageRecord,
     SessionRecord,
     ToolCallRecord,
     TurnRecord,
     UsageEventRecord,
 )
-from agent_analyzer.policy.evaluator import (
+from turnwatch.policy.evaluator import (
     AuditPolicy,
     EvaluatedFileAccess,
     EvaluatedNetworkAccess,
@@ -21,7 +21,7 @@ from agent_analyzer.policy.evaluator import (
     evaluate_network_access,
     resolve_effective_root,
 )
-from agent_analyzer.store.db import CanonicalStore
+from turnwatch.store.db import CanonicalStore
 
 
 @dataclass(slots=True)

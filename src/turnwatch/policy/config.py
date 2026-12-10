@@ -7,7 +7,7 @@ from pathlib import Path
 import tomllib
 
 
-DEFAULT_CONFIG_PATH = Path.home() / ".config" / "agent-analyzer" / "config.toml"
+DEFAULT_CONFIG_PATH = Path.home() / ".config" / "turnwatch" / "config.toml"
 
 
 @dataclass(slots=True)
