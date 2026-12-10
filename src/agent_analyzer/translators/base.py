@@ -29,6 +29,8 @@ class HarnessTranslator(Protocol):
         candidate: SourceCandidate,
         store: CanonicalStore,
         tracker: SchemaTracker | None = None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         """Incrementally ingest from saved cursor to EOF; return affected session_ids."""
         ...

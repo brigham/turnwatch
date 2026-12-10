@@ -118,6 +118,7 @@ def _serialize_tool_call(audited: AuditedToolCall) -> dict[str, Any]:
         "args_summary": c.args_summary,
         "status": c.status,
         "error_text": c.error_text,
+        "output_text": c.output_text,
         "started_at": c.started_at,
         "ended_at": c.ended_at,
         "duration_ms": c.duration_ms,

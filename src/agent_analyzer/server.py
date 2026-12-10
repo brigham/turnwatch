@@ -37,18 +37,21 @@ class VisualizerState:
         harness: str | None = None,
         custom_dirs: Sequence[Path] = (),
         poll_interval: float = 0.5,
+        include_outputs: bool = False,
     ) -> None:
         self.store = store
         self.base_policy = base_policy
         self.harness = harness
         self.custom_dirs = tuple(custom_dirs)
         self.poll_interval = poll_interval
+        self.default_include_outputs = include_outputs
 
         self._lock = threading.RLock()
         self._candidates: list[SourceCandidate] = []
         self._candidates_by_sid: dict[str, SourceCandidate] = {}
         self._last_discovery: float = 0.0
         self._watched_mtimes: dict[str, tuple[int, int]] = {}
+        self._ingested_with_outputs: set[str] = set()
         self._subscribers: set[queue.Queue[dict[str, Any]]] = set()
         self._sub_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -142,8 +145,12 @@ class VisualizerState:
         presets: tuple[str, ...] | None,
         extra_domains: tuple[str, ...],
         flag_patterns: tuple[str, ...],
+        include_outputs: bool | None = None,
     ) -> dict[str, Any]:
         cands = self.refresh_discovery()
+        want_outputs = (
+            self.default_include_outputs if include_outputs is None else include_outputs
+        )
         with self._lock:
             chosen: SourceCandidate | None = None
             target_sid = session_id
@@ -163,8 +170,15 @@ class VisualizerState:
                 chosen = cands[0]
 
             if chosen is not None:
+                if want_outputs and chosen.uri not in self._ingested_with_outputs:
+                    # Re-ingest from start if outputs were previously skipped
+                    self.store.reset_source_cursor(chosen.harness, chosen.uri)
+                    for sub_uri in chosen.related_uris:
+                        self.store.reset_source_cursor(chosen.harness, sub_uri)
                 tr = get_translator(chosen.harness)
-                affected = tr.ingest(chosen, self.store)
+                affected = tr.ingest(chosen, self.store, include_outputs=want_outputs)
+                if want_outputs:
+                    self._ingested_with_outputs.add(chosen.uri)
                 if target_sid is None:
                     if not affected:
                         raise KeyError(f"No session records parsed from {chosen.uri}")
@@ -213,6 +227,7 @@ class VisualizerState:
                 "allowed_domains": list(self.base_policy.allowed_domains),
                 "flagged_search_patterns": list(self.base_policy.flagged_search_patterns),
                 "rollup_subagents": self.base_policy.rollup_subagents,
+                "include_outputs": self.default_include_outputs,
             },
         }
 
@@ -266,7 +281,11 @@ class VisualizerState:
                 cand.file_size = new_size
                 self._watched_mtimes[cand.uri] = (new_mtime, new_size)
                 tr = get_translator(cand.harness)
-                affected = tr.ingest(cand, self.store)
+                want_out = (
+                    self.default_include_outputs
+                    or cand.uri in self._ingested_with_outputs
+                )
+                affected = tr.ingest(cand, self.store, include_outputs=want_out)
                 if affected:
                     self._broadcast(
                         {
@@ -408,6 +427,9 @@ def create_server(
 
             extra_domains = tuple(d.strip() for d in qs.get("domain", []) if d.strip())
             flag_patterns = tuple(p.strip() for p in qs.get("flag_search", []) if p.strip())
+            include_outputs = _qs_bool(
+                qs, "include_outputs", default=state.default_include_outputs
+            )
 
             try:
                 payload = state.audit_payload(
@@ -419,6 +441,7 @@ def create_server(
                     presets=presets,
                     extra_domains=extra_domains,
                     flag_patterns=flag_patterns,
+                    include_outputs=include_outputs,
                 )
                 self._send_json(HTTPStatus.OK, payload)
             except MissingRootError as exc:

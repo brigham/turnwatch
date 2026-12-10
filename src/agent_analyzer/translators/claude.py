@@ -20,7 +20,7 @@ from agent_analyzer.models import (
     UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
-from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
+from agent_analyzer.translators.facts import cap_output, categorize_tool, extract_facts, summarize_args
 from agent_analyzer.translators.tracking import SchemaTracker, ignore, ignore_all, parse_json
 
 # Known non-conversational Claude Code JSONL record types intentionally skipped
@@ -129,6 +129,8 @@ class ClaudeTranslator:
         candidate: SourceCandidate,
         store: CanonicalStore,
         tracker: SchemaTracker | None = None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         """Incrementally ingest a Claude Code session JSONL and any linked subagent files."""
         affected: list[str] = []
@@ -138,6 +140,7 @@ class ClaudeTranslator:
             uri=candidate.uri,
             store=store,
             tracker=tracker,
+            include_outputs=include_outputs,
             parent_session_id=None,
             parent_turn_id=None,
             parent_tool_call_id=None,
@@ -155,6 +158,7 @@ class ClaudeTranslator:
                 uri=sub_uri,
                 store=store,
                 tracker=tracker,
+                include_outputs=include_outputs,
                 parent_session_id=parent_session_id,
                 parent_turn_id=parent_turn_id,
                 parent_tool_call_id=parent_call_id,
@@ -172,6 +176,7 @@ class ClaudeTranslator:
         uri: str,
         store: CanonicalStore,
         tracker: SchemaTracker | None,
+        include_outputs: bool,
         parent_session_id: str | None,
         parent_turn_id: str | None,
         parent_tool_call_id: str | None,
@@ -206,9 +211,12 @@ class ClaudeTranslator:
         session_id = f"{self.name}:{native_session_id}"
         eff_root_session = root_session_id or session_id
 
-        # Resume turn & tool_call counters if incrementally appending
-        turn_index, tool_seq = store.get_session_counters(session_id)
-        msg_seq = store.get_assistant_message_seq(session_id)
+        # Resume turn & tool_call counters only when incrementally appending (offset > 0)
+        if offset > 0:
+            turn_index, tool_seq = store.get_session_counters(session_id)
+            msg_seq = store.get_assistant_message_seq(session_id)
+        else:
+            turn_index, tool_seq, msg_seq = 0, 0, 0
         current_turn_id: str | None = (
             f"{session_id}:turn:{turn_index}" if turn_index > 0 else None
         )
@@ -392,7 +400,9 @@ class ClaudeTranslator:
                         for tr in tool_results:
                             tuid = tr.get("tool_use_id")
                             is_err = bool(tr.get("is_error"))
-                            err_text = _extract_text(tr.get("content")) if is_err else None
+                            raw_tr_content = tr.get("content") if (is_err or include_outputs) else None
+                            err_text = _extract_text(raw_tr_content) if is_err else None
+                            out_text = cap_output(_extract_text(raw_tr_content)) if include_outputs else None
                             ignore("Tool result block metadata", tr, "type", "content")
                             if isinstance(tuid, str) and tuid:
                                 status: ToolStatus = "error" if is_err else "ok"
@@ -401,6 +411,7 @@ class ClaudeTranslator:
                                     tuid,
                                     status=status,
                                     error_text=err_text,
+                                    output_text=out_text,
                                     ended_at=ts if isinstance(ts, str) else None,
                                 )
                                 if linked_agent_id and agent_links_out is not None:

@@ -196,8 +196,9 @@ class CanonicalStore:
             """
             INSERT INTO tool_calls (
                 id, session_id, turn_id, seq, native_id, tool_name, category,
-                args_json, args_summary, status, error_text, started_at, ended_at, duration_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                args_json, args_summary, status, error_text, output_text,
+                started_at, ended_at, duration_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 turn_id = COALESCE(excluded.turn_id, tool_calls.turn_id),
                 native_id = COALESCE(excluded.native_id, tool_calls.native_id),
@@ -207,6 +208,7 @@ class CanonicalStore:
                 args_summary = excluded.args_summary,
                 status = CASE WHEN excluded.status != 'unknown' THEN excluded.status ELSE tool_calls.status END,
                 error_text = COALESCE(excluded.error_text, tool_calls.error_text),
+                output_text = COALESCE(excluded.output_text, tool_calls.output_text),
                 started_at = COALESCE(tool_calls.started_at, excluded.started_at),
                 ended_at = COALESCE(excluded.ended_at, tool_calls.ended_at),
                 duration_ms = COALESCE(excluded.duration_ms, tool_calls.duration_ms)
@@ -223,6 +225,7 @@ class CanonicalStore:
                 call.args_summary,
                 call.status,
                 call.error_text,
+                call.output_text,
                 call.started_at,
                 call.ended_at,
                 call.duration_ms,
@@ -236,6 +239,7 @@ class CanonicalStore:
         *,
         status: str,
         error_text: str | None = None,
+        output_text: str | None = None,
         ended_at: str | None = None,
     ) -> ToolCallRecord | None:
         self.conn.execute(
@@ -243,12 +247,19 @@ class CanonicalStore:
             UPDATE tool_calls
             SET status = ?,
                 error_text = COALESCE(?, error_text),
+                output_text = COALESCE(?, output_text),
                 ended_at = COALESCE(?, ended_at)
             WHERE session_id = ? AND native_id = ?
             """,
-            (status, error_text, ended_at, session_id, native_id),
+            (status, error_text, output_text, ended_at, session_id, native_id),
         )
         return self.get_tool_call_by_native_id(session_id, native_id)
+
+    def reset_source_cursor(self, harness: str, uri: str) -> None:
+        self.conn.execute(
+            "UPDATE sources SET cursor_value = '0', file_size = -1, mtime_ns = -1 WHERE harness = ? AND uri = ?",
+            (harness, uri),
+        )
 
     def upsert_file_access(self, access: FileAccessRecord) -> None:
         self.conn.execute(
@@ -615,6 +626,7 @@ def _row_to_tool_call(r: sqlite3.Row) -> ToolCallRecord:
         args_summary=r["args_summary"],
         status=r["status"],
         error_text=r["error_text"],
+        output_text=r["output_text"],
         started_at=r["started_at"],
         ended_at=r["ended_at"],
         duration_ms=r["duration_ms"],

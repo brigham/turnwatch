@@ -51,6 +51,15 @@ class VisualizerServerTests(unittest.TestCase):
                     ],
                 },
             },
+            {
+                "type": "user",
+                "uuid": "u1_res",
+                "timestamp": "2026-12-09T10:00:02Z",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "tu_1", "content": "SECRET_OUTPUT_LINE"}],
+                },
+            },
         ]
         sess_file.write_text(_jsonl(records), encoding="utf-8")
         return repo, sess_file
@@ -92,6 +101,25 @@ class VisualizerServerTests(unittest.TestCase):
                 )
                 self.assertEqual(payload["schema_version"], "1.0")
                 self.assertEqual(len(payload["sessions"][0]["turns"]), 1)
+                # Off by default -> output_text is None
+                self.assertIsNone(payload["sessions"][0]["turns"][0]["tool_calls"][0]["output_text"])
+
+                # Toggling include_outputs=True re-ingests and populates output_text
+                payload_out = state.audit_payload(
+                    session_id=sid,
+                    last_only=True,
+                    rollup=True,
+                    root_override=None,
+                    check_oob_paths=True,
+                    presets=None,
+                    extra_domains=(),
+                    flag_patterns=(),
+                    include_outputs=True,
+                )
+                self.assertEqual(
+                    payload_out["sessions"][0]["turns"][0]["tool_calls"][0]["output_text"],
+                    "SECRET_OUTPUT_LINE",
+                )
 
                 # Subscribe to SSE queue, append a 2nd turn, and run one poll tick
                 q = state.subscribe()

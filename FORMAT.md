@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     args_summary  TEXT NOT NULL DEFAULT '',     -- deterministic 1-line summary (path, command, query, URL)
     status        TEXT NOT NULL DEFAULT 'unknown' CHECK (status IN ('pending', 'ok', 'error', 'unknown')),
     error_text    TEXT,
+    output_text   TEXT,                         -- optional tool result output (only populated with --include-outputs)
     started_at    TEXT,
     ended_at      TEXT,
     duration_ms   INTEGER,
@@ -202,6 +203,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tool_calls_fts USING fts5(
     tool_name,
     args_summary,
     args_json,
+    output_text,
     content='tool_calls',
     content_rowid='rowid'
 );

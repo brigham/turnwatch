@@ -431,3 +431,31 @@ def _truncate(text: str, max_len: int) -> str:
     if len(text) <= max_len:
         return text
     return text[: max_len - 1] + "…"
+
+
+DEFAULT_MAX_OUTPUT_CHARS = 16_384
+
+
+def cap_output(raw: Any, *, max_chars: int = DEFAULT_MAX_OUTPUT_CHARS) -> str | None:
+    """Normalize and bound a tool output body for optional storage."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        text = raw
+    elif isinstance(raw, list):
+        parts: list[str] = []
+        for item in raw:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        text = "\n".join(parts) if parts else json.dumps(raw, ensure_ascii=False)
+    else:
+        text = json.dumps(raw, ensure_ascii=False)
+
+    if not text:
+        return None
+    if len(text) <= max_chars:
+        return text
+    dropped = len(text) - max_chars
+    return f"{text[:max_chars]}\n… [truncated {dropped} chars]"

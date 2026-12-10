@@ -10,6 +10,7 @@ const state = {
   textFilter: "",
   rootOverride: "",
   checkOobPaths: true,
+  includeOutputs: false,
   presets: ["package-managers"],
   availablePresets: {},
   customDomains: [],
@@ -38,6 +39,7 @@ const els = {
   policyPopover: document.getElementById("policy-popover"),
   rootInput: document.getElementById("root-input"),
   oobPathsToggle: document.getElementById("oob-paths-toggle"),
+  includeOutputsToggle: document.getElementById("include-outputs-toggle"),
   presetChecks: document.getElementById("preset-checks"),
   customDomains: document.getElementById("custom-domains"),
   flagSearches: document.getElementById("flag-searches"),
@@ -140,6 +142,7 @@ function bindEvents() {
   els.applyPolicy.addEventListener("click", async () => {
     state.rootOverride = els.rootInput.value.trim();
     state.checkOobPaths = els.oobPathsToggle.checked;
+    state.includeOutputs = els.includeOutputsToggle.checked;
     state.presets = Array.from(
       els.presetChecks.querySelectorAll("input[type=checkbox]:checked")
     ).map((i) => i.value);
@@ -193,6 +196,7 @@ async function loadPresets() {
   const d = data.defaults || {};
   state.rootOverride = d.root || "";
   state.checkOobPaths = d.check_oob_paths !== false;
+  state.includeOutputs = Boolean(d.include_outputs);
   state.presets = d.allowed_domain_presets || ["package-managers"];
   state.customDomains = d.allowed_domains || [];
   state.flagSearches = d.flagged_search_patterns || [];
@@ -200,6 +204,7 @@ async function loadPresets() {
 
   els.rootInput.value = state.rootOverride;
   els.oobPathsToggle.checked = state.checkOobPaths;
+  els.includeOutputsToggle.checked = state.includeOutputs;
   els.rollupToggle.checked = state.rollup;
   els.customDomains.value = state.customDomains.join("\n");
   els.flagSearches.value = state.flagSearches.join("\n");
@@ -263,6 +268,7 @@ async function loadAudit() {
   params.set("last", state.lastOnly ? "1" : "0");
   params.set("rollup", state.rollup ? "1" : "0");
   params.set("no_oob_paths", state.checkOobPaths ? "0" : "1");
+  params.set("include_outputs", state.includeOutputs ? "1" : "0");
   if (state.rootOverride) params.set("root", state.rootOverride);
   if (state.presets.length === 0) {
     params.set("clear_presets", "1");
@@ -632,6 +638,11 @@ function openInspector(call) {
 
   parts.push(`<div class="inspector-section"><div class="section-label">Arguments</div>`);
   parts.push(`<pre class="code-block">${esc(JSON.stringify(call.args || {}, null, 2))}</pre></div>`);
+
+  if (call.output_text) {
+    parts.push(`<div class="inspector-section"><div class="section-label">Output</div>`);
+    parts.push(`<pre class="code-block">${esc(call.output_text)}</pre></div>`);
+  }
 
   els.inspectorBody.innerHTML = parts.join("");
 }
@@ -1060,6 +1071,7 @@ function filterCalls(calls) {
   return calls.filter((c) => {
     if ((c.tool_name || "").toLowerCase().includes(q)) return true;
     if ((c.args_summary || "").toLowerCase().includes(q)) return true;
+    if ((c.output_text || "").toLowerCase().includes(q)) return true;
     if ((c.file_accesses || []).some((f) => (f.path_resolved || f.path_raw || "").toLowerCase().includes(q))) return true;
     if ((c.network_accesses || []).some((n) => `${n.url || ""} ${n.query || ""} ${n.domain || ""}`.toLowerCase().includes(q))) return true;
     return false;

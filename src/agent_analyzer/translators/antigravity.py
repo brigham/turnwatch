@@ -22,7 +22,7 @@ from agent_analyzer.models import (
     UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
-from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
+from agent_analyzer.translators.facts import cap_output, categorize_tool, extract_facts, summarize_args
 from agent_analyzer.translators.tracking import SchemaTracker, ignore, ignore_all, parse_json
 
 
@@ -128,6 +128,8 @@ class AntigravityTranslator:
         candidate: SourceCandidate,
         store: CanonicalStore,
         tracker: SchemaTracker | None = None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         uri = candidate.uri
         try:
@@ -165,8 +167,11 @@ class AntigravityTranslator:
         native_session_id = candidate.native_id or Path(uri).stem
         session_id = f"{self.name}:{native_session_id}"
 
-        turn_index, tool_seq = store.get_session_counters(session_id)
-        msg_seq = store.get_assistant_message_seq(session_id)
+        if offset > 0:
+            turn_index, tool_seq = store.get_session_counters(session_id)
+            msg_seq = store.get_assistant_message_seq(session_id)
+        else:
+            turn_index, tool_seq, msg_seq = 0, 0, 0
         current_turn_id: str | None = (
             f"{session_id}:turn:{turn_index}" if turn_index > 0 else None
         )
@@ -360,11 +365,13 @@ class AntigravityTranslator:
                     if pending_calls:
                         matched_native_id = pending_calls.popleft()
                         status, err_text = _map_result_status(rec_status, result_content)
+                        out_text = cap_output(result_content) if include_outputs else None
                         store.update_tool_call_result(
                             session_id,
                             matched_native_id,
                             status=status,
                             error_text=err_text,
+                            output_text=out_text,
                             ended_at=ts if isinstance(ts, str) else None,
                         )
                     if current_turn_id and isinstance(ts, str):

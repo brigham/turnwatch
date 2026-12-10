@@ -42,6 +42,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--json", action="store_true", dest="as_json", help="Emit canonical JSON to stdout")
     p_audit.add_argument("--export-json", type=Path, default=None, help="Write canonical JSON to file")
     p_audit.add_argument(
+        "--include-outputs",
+        action="store_true",
+        help="Include bounded tool output bodies in SQLite/JSON (off by default)",
+    )
+    p_audit.add_argument(
         "--warn-unhandled",
         action="store_true",
         help="Enable schema-drift tracking and print unread-field warnings to stderr",
@@ -59,6 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ingest.add_argument("--db", type=Path, required=True, help="Target SQLite DB file")
     p_ingest.add_argument("--all", action="store_true", dest="ingest_all", help="Ingest all discovered sessions")
     p_ingest.add_argument("--limit", type=int, default=1, help="Number of recent sessions to ingest (ignored with --all)")
+    p_ingest.add_argument("--include-outputs", action="store_true", help="Store bounded tool output bodies")
     p_ingest.add_argument("--warn-unhandled", action="store_true", help="Print schema-drift warnings to stderr")
 
     # --- search ---
@@ -81,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
     p_serve.add_argument("--port", type=int, default=61484, help="Port to listen on (default: 61484)")
     p_serve.add_argument("--poll", type=float, default=0.5, help="File poll interval in seconds (default: 0.5)")
+    p_serve.add_argument("--include-outputs", action="store_true", help="Enable tool output bodies by default in UI")
     p_serve.add_argument("--open", action="store_true", dest="open_browser", help="Open browser on start")
 
     return parser
@@ -230,7 +237,9 @@ def _cmd_ingest(ns: argparse.Namespace) -> int:
         for cand in candidates:
             tr = get_translator(cand.harness)
             tracker = SchemaTracker(cand.harness) if ns.warn_unhandled else None
-            ingested_sessions.extend(tr.ingest(cand, store, tracker=tracker))
+            ingested_sessions.extend(
+                tr.ingest(cand, store, tracker=tracker, include_outputs=ns.include_outputs)
+            )
             if tracker is not None:
                 warnings.extend(tracker.format_warnings())
 
@@ -331,7 +340,9 @@ def _cmd_audit(ns: argparse.Namespace) -> int:
 
             tr = get_translator(chosen.harness)
             tracker = SchemaTracker(chosen.harness) if ns.warn_unhandled else None
-            affected = tr.ingest(chosen, store, tracker=tracker)
+            affected = tr.ingest(
+                chosen, store, tracker=tracker, include_outputs=ns.include_outputs
+            )
             if tracker is not None:
                 warnings.extend(tracker.format_warnings())
 
@@ -379,6 +390,7 @@ def _cmd_serve(ns: argparse.Namespace) -> int:
             harness=ns.harness,
             custom_dirs=ns.dirs,
             poll_interval=max(0.1, ns.poll),
+            include_outputs=ns.include_outputs,
         )
         server = create_server(state, host=ns.host, port=ns.port)
         url = f"http://{ns.host}:{server.server_port}/"

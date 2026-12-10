@@ -20,7 +20,7 @@ from agent_analyzer.models import (
     UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
-from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
+from agent_analyzer.translators.facts import cap_output, categorize_tool, extract_facts, summarize_args
 from agent_analyzer.translators.tracking import SchemaTracker, ignore, ignore_all, parse_json
 
 
@@ -91,6 +91,8 @@ class GeminiTranslator:
         candidate: SourceCandidate,
         store: CanonicalStore,
         tracker: SchemaTracker | None = None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         uri = candidate.uri
         try:
@@ -107,8 +109,12 @@ class GeminiTranslator:
 
         path = Path(uri)
         if path.suffix == ".json":
-            return self._ingest_json_file(uri, st, source_id, store, tracker)
-        return self._ingest_jsonl_file(uri, st, source_id, store, tracker)
+            return self._ingest_json_file(
+                uri, st, source_id, store, tracker, include_outputs=include_outputs
+            )
+        return self._ingest_jsonl_file(
+            uri, st, source_id, store, tracker, include_outputs=include_outputs
+        )
 
     def _ingest_json_file(
         self,
@@ -117,6 +123,8 @@ class GeminiTranslator:
         source_id: str,
         store: CanonicalStore,
         tracker: SchemaTracker | None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         raw = Path(uri).read_text(encoding="utf-8", errors="replace")
         try:
@@ -145,6 +153,7 @@ class GeminiTranslator:
             messages=msg_list,
             store=store,
             tracker=tracker,
+            include_outputs=include_outputs,
         )
         if tracker is not None:
             tracker.collect(doc, "session_json")
@@ -157,6 +166,8 @@ class GeminiTranslator:
         source_id: str,
         store: CanonicalStore,
         tracker: SchemaTracker | None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         # Reconstruct patched message stream (handling `message_update` and `$set` patches)
         raw_bytes = Path(uri).read_bytes()
@@ -255,6 +266,7 @@ class GeminiTranslator:
             messages=ordered_msgs,
             store=store,
             tracker=tracker,
+            include_outputs=include_outputs,
         )
         if tracker is not None:
             for hrec in header_recs:
@@ -275,6 +287,7 @@ class GeminiTranslator:
         messages: list[dict[str, Any]],
         store: CanonicalStore,
         tracker: SchemaTracker | None,
+        include_outputs: bool = False,
     ) -> str:
         session_id = f"{self.name}:{native_sid}"
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -395,6 +408,11 @@ class GeminiTranslator:
                             ignore_all("Tool args preserved losslessly in args_json", raw_args)
                             tc_status = _map_gemini_status(tc.get("status"))
                             tc_ts = tc.get("timestamp") or ts
+                            out_text = (
+                                cap_output(tc.get("resultDisplay") or tc.get("result"))
+                                if include_outputs
+                                else None
+                            )
                             ignore(
                                 "Gemini toolCall UI display & raw result fields",
                                 tc,
@@ -424,6 +442,7 @@ class GeminiTranslator:
                                     args_json=json.dumps(args_dict, ensure_ascii=False, sort_keys=True),
                                     args_summary=summarize_args(t_name, category, args_dict),
                                     status=tc_status,
+                                    output_text=out_text,
                                     started_at=tc_ts if isinstance(tc_ts, str) else None,
                                     ended_at=tc_ts if isinstance(tc_ts, str) else None,
                                 )

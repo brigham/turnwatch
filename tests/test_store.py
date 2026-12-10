@@ -100,6 +100,17 @@ class CanonicalStoreTests(unittest.TestCase):
                 tool_hits = store.search_tool_calls("WebSearch")
                 self.assertEqual(len(tool_hits), 1)
 
+                # Updating output_text updates tool_calls_fts via AFTER UPDATE trigger
+                store.update_tool_call_result(
+                    "claude:s1",
+                    "c1",
+                    status="ok",
+                    output_text="leaked_canary_token_99",
+                )
+                out_hits = store.search_tool_calls("leaked_canary_token_99")
+                self.assertEqual(len(out_hits), 1)
+                self.assertEqual(out_hits[0].output_text, "leaked_canary_token_99")
+
     def test_recursive_descendant_sessions(self) -> None:
         with CanonicalStore(":memory:") as store:
             src = SourceRecord(

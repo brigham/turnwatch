@@ -22,7 +22,7 @@ from agent_analyzer.models import (
     UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
-from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
+from agent_analyzer.translators.facts import cap_output, categorize_tool, extract_facts, summarize_args
 from agent_analyzer.translators.tracking import SchemaTracker, ignore, ignore_all, parse_json
 
 # Documented ignored SQLite tables in opencode.db (for --warn-unhandled)
@@ -205,6 +205,8 @@ class OpenCodeTranslator:
         candidate: SourceCandidate,
         store: CanonicalStore,
         tracker: SchemaTracker | None = None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         db_path, schema_ver, target_sid = _parse_uri(candidate.uri, candidate.native_id)
         if not db_path or not target_sid:
@@ -234,7 +236,9 @@ class OpenCodeTranslator:
 
             if schema_ver == "v2" and "session_v2" in tables:
                 return self._ingest_v2(conn, db_path, st, target_sid, store, tracker)
-            return self._ingest_v1(conn, db_path, st, target_sid, store, tracker)
+            return self._ingest_v1(
+                conn, db_path, st, target_sid, store, tracker, include_outputs=include_outputs
+            )
         finally:
             conn.close()
 
@@ -246,6 +250,8 @@ class OpenCodeTranslator:
         root_native_id: str,
         store: CanonicalStore,
         tracker: SchemaTracker | None,
+        *,
+        include_outputs: bool = False,
     ) -> list[str]:
         # Gather root session + any descendant subagent sessions via parent_id
         session_rows = conn.execute(
@@ -482,6 +488,7 @@ class OpenCodeTranslator:
                                 args_dict: dict[str, Any] = {}
                                 status: ToolStatus = "unknown"
                                 err_text: str | None = None
+                                out_text: str | None = None
                                 started_at = _ms_to_iso(pr["time_created"])
                                 ended_at = _ms_to_iso(pr["time_updated"])
                                 duration_ms: int | None = None
@@ -522,6 +529,9 @@ class OpenCodeTranslator:
                                             child_sid = csid
                                         ignore_all("Tool state metadata beyond sessionId", meta)
 
+                                    if include_outputs:
+                                        out_text = cap_output(state.get("output"))
+
                                     ignore(
                                         "OpenCode tool state display/output fields",
                                         state,
@@ -550,6 +560,7 @@ class OpenCodeTranslator:
                                         args_summary=summarize_args(t_name, category, args_dict),
                                         status=status,
                                         error_text=err_text,
+                                        output_text=out_text,
                                         started_at=started_at,
                                         ended_at=ended_at,
                                         duration_ms=duration_ms,

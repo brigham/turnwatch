@@ -79,6 +79,7 @@ class ToolCallRecord:
     args_summary: str = ""
     status: ToolStatus = "unknown"
     error_text: str | None = None
+    output_text: str | None = None
     started_at: str | None = None
     ended_at: str | None = None
     duration_ms: int | None = None

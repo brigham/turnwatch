@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     args_summary  TEXT NOT NULL DEFAULT '',
     status        TEXT NOT NULL DEFAULT 'unknown' CHECK (status IN ('pending', 'ok', 'error', 'unknown')),
     error_text    TEXT,
+    output_text   TEXT,
     started_at    TEXT,
     ended_at      TEXT,
     duration_ms   INTEGER,
@@ -172,23 +173,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tool_calls_fts USING fts5(
     tool_name,
     args_summary,
     args_json,
+    output_text,
     content='tool_calls',
     content_rowid='rowid'
 );
 
 CREATE TRIGGER IF NOT EXISTS tool_calls_fts_ai AFTER INSERT ON tool_calls BEGIN
-    INSERT INTO tool_calls_fts(rowid, tool_name, args_summary, args_json)
-    VALUES (new.rowid, new.tool_name, new.args_summary, new.args_json);
+    INSERT INTO tool_calls_fts(rowid, tool_name, args_summary, args_json, output_text)
+    VALUES (new.rowid, new.tool_name, new.args_summary, new.args_json, COALESCE(new.output_text, ''));
 END;
 CREATE TRIGGER IF NOT EXISTS tool_calls_fts_ad AFTER DELETE ON tool_calls BEGIN
-    INSERT INTO tool_calls_fts(tool_calls_fts, rowid, tool_name, args_summary, args_json)
-    VALUES ('delete', old.rowid, old.tool_name, old.args_summary, old.args_json);
+    INSERT INTO tool_calls_fts(tool_calls_fts, rowid, tool_name, args_summary, args_json, output_text)
+    VALUES ('delete', old.rowid, old.tool_name, old.args_summary, old.args_json, COALESCE(old.output_text, ''));
 END;
 CREATE TRIGGER IF NOT EXISTS tool_calls_fts_au AFTER UPDATE ON tool_calls BEGIN
-    INSERT INTO tool_calls_fts(tool_calls_fts, rowid, tool_name, args_summary, args_json)
-    VALUES ('delete', old.rowid, old.tool_name, old.args_summary, old.args_json);
-    INSERT INTO tool_calls_fts(rowid, tool_name, args_summary, args_json)
-    VALUES (new.rowid, new.tool_name, new.args_summary, new.args_json);
+    INSERT INTO tool_calls_fts(tool_calls_fts, rowid, tool_name, args_summary, args_json, output_text)
+    VALUES ('delete', old.rowid, old.tool_name, old.args_summary, old.args_json, COALESCE(old.output_text, ''));
+    INSERT INTO tool_calls_fts(rowid, tool_name, args_summary, args_json, output_text)
+    VALUES (new.rowid, new.tool_name, new.args_summary, new.args_json, COALESCE(new.output_text, ''));
 END;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS network_accesses_fts USING fts5(
