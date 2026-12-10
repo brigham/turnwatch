@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "turnwatch"
 version = "0.1.0"
 description = "Deterministic, zero-AI, read-only multi-harness AI coding agent turn auditor"
+readme = "README.md"
+license = {text = "MIT"}
 requires-python = ">=3.11"
 dependencies = []
 
