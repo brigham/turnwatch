@@ -17,13 +17,22 @@ Translates harness-specific logs into a canonical SQLite store (WAL + FTS5, `:me
 
 ## Install
 
-Requires Python `>=3.11` (zero external runtime dependencies):
+Requires Python `>=3.11` (zero external runtime dependencies).
+
+Run directly without installing via `uvx`:
+
+```bash
+uvx --from git+https://github.com/brigham/turnwatch turnwatch --last
+uvx --from git+https://github.com/brigham/turnwatch turnwatch serve --open
+```
+
+Or install locally from a checkout:
 
 ```bash
 pip install -e .
 ```
 
-Or run directly without installing:
+Or run from source without installing:
 
 ```bash
 PYTHONPATH=src python3 -m turnwatch --help
