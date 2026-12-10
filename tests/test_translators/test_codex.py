@@ -146,6 +146,46 @@ class CodexTranslatorTests(unittest.TestCase):
                 self.assertTrue(any("src/main.py" in p for p in sm.files_written))
                 self.assertTrue(any("evil.conf" in p for p in sm.oob_paths))
 
+    def test_standalone_subagent_with_unloaded_parent_thread_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            repo.mkdir()
+            sess_dir = base / "codex" / "sessions" / "2026" / "12" / "09"
+            sess_dir.mkdir(parents=True)
+            rollout = sess_dir / "rollout-2026-12-09-sub.jsonl"
+            records = [
+                {
+                    "type": "session_meta",
+                    "timestamp": "2026-12-09T10:00:00Z",
+                    "payload": {
+                        "id": "sub-1",
+                        "parent_thread_id": "parent-not-in-db",
+                        "cwd": str(repo),
+                    },
+                },
+                {
+                    "type": "response_item",
+                    "timestamp": "2026-12-09T10:00:01Z",
+                    "payload": {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": "Subagent task"}],
+                    },
+                },
+            ]
+            rollout.write_text(_jsonl(records), encoding="utf-8")
+
+            tr = CodexTranslator()
+            cand = tr.discover(env={"CODEX_HOME": str(base / "codex")})[0]
+            with CanonicalStore(":memory:") as store:
+                affected = tr.ingest(cand, store)
+                self.assertEqual(len(affected), 1)
+                sess = store.get_session(affected[0])
+                assert sess is not None
+                self.assertEqual(sess.parent_session_id, "codex:parent-not-in-db")
+                self.assertEqual(sess.agent_role, "subagent")
+
 
 if __name__ == "__main__":
     unittest.main()

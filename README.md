@@ -58,6 +58,9 @@ agent-analyzer search --db ./audit.db --query "benchmark"
 
 # Detect schema drift / new harness fields (near-zero overhead when omitted)
 agent-analyzer --last --warn-unhandled
+
+# Launch the real-time web visualizer (http://127.0.0.1:61484/)
+agent-analyzer serve --open
 ```
 
 ## Policy Configuration (`~/.config/agent-analyzer/config.toml`)

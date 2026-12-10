@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     native_id            TEXT NOT NULL,
     source_id            TEXT NOT NULL REFERENCES sources(id),
     root_session_id      TEXT NOT NULL,         -- self.id for top-level sessions; top ancestor for subagents
-    parent_session_id    TEXT REFERENCES sessions(id),
+    parent_session_id    TEXT,                  -- logical FK to sessions(id) (allows standalone subagent ingestion)
     parent_turn_id       TEXT,                  -- FK to turns(id) (logical; avoids circular FK on insert)
     parent_tool_call_id  TEXT,                  -- FK to tool_calls(id) that spawned this subagent
     agent_role           TEXT NOT NULL DEFAULT 'main', -- 'main' | 'subagent' | harness-specific role

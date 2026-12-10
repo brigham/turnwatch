@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     native_id            TEXT NOT NULL,
     source_id            TEXT NOT NULL REFERENCES sources(id),
     root_session_id      TEXT NOT NULL,
-    parent_session_id    TEXT REFERENCES sessions(id),
+    parent_session_id    TEXT,
     parent_turn_id       TEXT,
     parent_tool_call_id  TEXT,
     agent_role           TEXT NOT NULL DEFAULT 'main',

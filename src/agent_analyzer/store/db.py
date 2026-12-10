@@ -21,13 +21,23 @@ from agent_analyzer.store.schema import CORE_DDL, FTS_DDL, SCHEMA_VERSION
 class CanonicalStore:
     """Read/write handle to the canonical SQLite database (`:memory:` or file)."""
 
-    def __init__(self, path: str | Path = ":memory:", *, enable_fts: bool = True) -> None:
+    def __init__(
+        self,
+        path: str | Path = ":memory:",
+        *,
+        enable_fts: bool = True,
+        check_same_thread: bool = True,
+    ) -> None:
         self.path = str(path)
         self.is_memory = self.path == ":memory:"
         if not self.is_memory:
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
 
-        self.conn = sqlite3.connect(self.path, isolation_level=None)
+        self.conn = sqlite3.connect(
+            self.path,
+            isolation_level=None,
+            check_same_thread=check_same_thread,
+        )
         self.conn.row_factory = sqlite3.Row
         self._in_tx = False
         self._configure(enable_fts=enable_fts)

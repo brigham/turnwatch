@@ -21,7 +21,7 @@ from agent_analyzer.store import CanonicalStore
 from agent_analyzer.translators import available_harnesses, discover_candidates, get_translator
 from agent_analyzer.translators.tracking import SchemaTracker
 
-_SUBCOMMANDS = {"audit", "sessions", "ingest", "search"}
+_SUBCOMMANDS = {"audit", "sessions", "ingest", "search", "serve"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -72,6 +72,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Search network queries/URLs (default) or tool calls",
     )
     p_search.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON results")
+
+    # --- serve ---
+    p_serve = sub.add_parser("serve", help="Run the local real-time web visualizer")
+    _add_discovery_args(p_serve)
+    _add_policy_args(p_serve)
+    p_serve.add_argument("--db", type=Path, default=None, help="SQLite DB file (default: :memory:)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
+    p_serve.add_argument("--port", type=int, default=61484, help="Port to listen on (default: 61484)")
+    p_serve.add_argument("--poll", type=float, default=0.5, help="File poll interval in seconds (default: 0.5)")
+    p_serve.add_argument("--open", action="store_true", dest="open_browser", help="Open browser on start")
 
     return parser
 
@@ -173,6 +183,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_ingest(ns)
         if ns.command == "search":
             return _cmd_search(ns)
+        if ns.command == "serve":
+            return _cmd_serve(ns)
         return _cmd_audit(ns)
     except (MissingRootError, FileNotFoundError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -287,7 +299,7 @@ def _cmd_audit(ns: argparse.Namespace) -> int:
     db_path: str | Path = ns.db if ns.db is not None else ":memory:"
     warnings: list[str] = []
 
-    with CanonicalStore(db_path, enable_fts=ns.db is not None) as store:
+    with CanonicalStore(db_path, enable_fts=ns.db is not None, check_same_thread=False) as store:
         target_session_id: str | None = ns.session_id
 
         # If auditing from a file DB and --session already exists with no --dir, skip discovery
@@ -350,4 +362,35 @@ def _cmd_audit(ns: argparse.Namespace) -> int:
         print(json.dumps(export_json(report), indent=2))
     else:
         print(render_terminal(report))
+    return 0
+
+
+def _cmd_serve(ns: argparse.Namespace) -> int:
+    import webbrowser
+    from agent_analyzer.server import VisualizerState, create_server
+
+    policy = _build_policy(ns)
+    db_path: str | Path = ns.db if ns.db is not None else ":memory:"
+
+    with CanonicalStore(db_path, enable_fts=ns.db is not None, check_same_thread=False) as store:
+        state = VisualizerState(
+            store=store,
+            base_policy=policy,
+            harness=ns.harness,
+            custom_dirs=ns.dirs,
+            poll_interval=max(0.1, ns.poll),
+        )
+        server = create_server(state, host=ns.host, port=ns.port)
+        url = f"http://{ns.host}:{server.server_port}/"
+        state.start_watcher()
+        print(f"AgentAnalyzer visualizer listening on {url} (Ctrl+C to stop)")
+        if ns.open_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            state.stop()
+            server.server_close()
     return 0

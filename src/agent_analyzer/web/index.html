@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentAnalyzer</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="rail" id="rail" aria-label="Sessions">
+      <div class="rail-header">
+        <select id="harness-filter" aria-label="Filter by harness">
+          <option value="">All harnesses</option>
+        </select>
+        <label class="inline-check" title="Automatically switch to the newest session">
+          <input type="checkbox" id="follow-latest" checked>
+          <span>Follow</span>
+        </label>
+      </div>
+      <div class="session-list" id="session-list" role="listbox" aria-label="Discovered sessions"></div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn" id="toggle-rail" title="Toggle sessions sidebar" aria-label="Toggle sessions sidebar">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+              <line x1="6" y1="2.5" x2="6" y2="13.5"/>
+            </svg>
+          </button>
+          <span class="session-heading" id="session-heading">No session selected</span>
+          <span class="state-pill hidden" id="state-pill"></span>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="segmented" role="group" aria-label="Turn scope">
+            <button type="button" class="seg-btn active" id="scope-last" data-scope="last">Latest turn</button>
+            <button type="button" class="seg-btn" id="scope-all" data-scope="all">All turns</button>
+          </div>
+
+          <label class="inline-check">
+            <input type="checkbox" id="rollup-toggle" checked>
+            <span>Subagents</span>
+          </label>
+
+          <input type="search" id="filter-input" class="text-input filter-input" placeholder="Filter tools, paths, queries" aria-label="Filter tools, paths, queries">
+
+          <div class="popover-wrap">
+            <button type="button" class="btn" id="policy-btn" aria-expanded="false">Policy</button>
+            <div class="popover hidden" id="policy-popover" role="dialog" aria-label="Audit policy">
+              <div class="field">
+                <label for="root-input">Workspace root</label>
+                <input type="text" id="root-input" class="text-input mono" placeholder="Auto from session cwd">
+              </div>
+              <label class="inline-check field-check">
+                <input type="checkbox" id="oob-paths-toggle" checked>
+                <span>Check out-of-bounds paths</span>
+              </label>
+              <div class="field">
+                <span class="field-label">Allowed domain presets</span>
+                <div id="preset-checks" class="check-group"></div>
+              </div>
+              <div class="field">
+                <label for="custom-domains">Custom allowed domains (one per line)</label>
+                <textarea id="custom-domains" class="text-area mono" rows="2" placeholder="*.internal.corp"></textarea>
+              </div>
+              <div class="field">
+                <label for="flag-searches">Flagged search patterns (regex, one per line)</label>
+                <textarea id="flag-searches" class="text-area mono" rows="3" placeholder="benchmark-x&#10;answer key"></textarea>
+              </div>
+              <div class="popover-actions">
+                <button type="button" class="btn btn-primary" id="apply-policy">Apply</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="missing-root-bar hidden" id="missing-root-bar">
+        <span id="missing-root-msg">Workspace root is required to check out-of-bounds paths for this session.</span>
+        <form id="missing-root-form" class="missing-root-form">
+          <input type="text" id="missing-root-input" class="text-input mono" placeholder="/path/to/repo" required>
+          <button type="submit" class="btn btn-primary">Set root</button>
+          <button type="button" class="btn" id="skip-oob-btn">Skip path checks</button>
+        </form>
+      </div>
+
+      <div class="content-split">
+        <main class="canvas" id="canvas">
+          <div class="empty-state" id="empty-state">Loading sessions…</div>
+        </main>
+
+        <aside class="inspector hidden" id="inspector" aria-label="Tool call details">
+          <div class="inspector-header">
+            <span class="inspector-title mono" id="inspector-title"></span>
+            <button type="button" class="icon-btn" id="close-inspector" aria-label="Close inspector">×</button>
+          </div>
+          <div class="inspector-body" id="inspector-body"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
