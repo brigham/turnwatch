@@ -53,10 +53,17 @@ def _serialize_session(audited: AuditedSession) -> dict[str, Any]:
 def _serialize_turn(audited: AuditedTurn) -> dict[str, Any]:
     t = audited.turn
     sm = audited.summary
+    metadata = None
+    if t.metadata_json:
+        try:
+            metadata = json.loads(t.metadata_json)
+        except Exception:
+            metadata = None
     return {
         "id": t.id,
         "turn_index": t.turn_index,
         "prompt_text": t.prompt_text,
+        "metadata": metadata,
         "started_at": t.started_at,
         "ended_at": t.ended_at,
         "subagent_session_ids": list(audited.subagent_session_ids),

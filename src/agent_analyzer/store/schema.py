@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS turns (
     turn_index    INTEGER NOT NULL,
     native_id     TEXT,
     prompt_text   TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT,
     started_at    TEXT,
     ended_at      TEXT,
     UNIQUE (session_id, turn_index)

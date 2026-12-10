@@ -61,6 +61,7 @@ class TurnRecord:
     turn_index: int
     native_id: str | None = None
     prompt_text: str = ""
+    metadata_json: str | None = None
     started_at: str | None = None
     ended_at: str | None = None
 

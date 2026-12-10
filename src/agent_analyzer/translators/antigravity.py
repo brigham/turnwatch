@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 from agent_analyzer.models import (
@@ -226,7 +227,8 @@ class AntigravityTranslator:
                 ignore("Antigravity envelope metadata", rec, "source", "truncated_fields")
 
                 if rec_type == "USER_INPUT":
-                    prompt_text = _extract_text(rec.get("content"))
+                    raw_prompt = _extract_text(rec.get("content"))
+                    prompt_text, turn_meta = _split_user_input(raw_prompt)
                     if prompt_text.strip():
                         turn_index += 1
                         current_turn_id = f"{session_id}:turn:{turn_index}"
@@ -238,6 +240,11 @@ class AntigravityTranslator:
                                 turn_index=turn_index,
                                 native_id=str(step_index) if step_index is not None else None,
                                 prompt_text=prompt_text,
+                                metadata_json=(
+                                    json.dumps(turn_meta, ensure_ascii=False, sort_keys=True)
+                                    if turn_meta
+                                    else None
+                                ),
                                 started_at=ts if isinstance(ts, str) else None,
                                 ended_at=ts if isinstance(ts, str) else None,
                             )
@@ -317,14 +324,16 @@ class AntigravityTranslator:
 
                 else:
                     # Positional tool-result record (RUN_COMMAND, VIEW_FILE, CODE_ACTION, GENERIC, etc.)
-                    ignore("Antigravity tool-result output body not stored in canonical DB", rec, "content")
+                    result_content = rec.get("content")
+                    ignore_all("Antigravity structured tool-result content if non-string", result_content)
                     if pending_calls:
                         matched_native_id = pending_calls.popleft()
-                        status: ToolStatus = _map_status(rec_status)
+                        status, err_text = _map_result_status(rec_status, result_content)
                         store.update_tool_call_result(
                             session_id,
                             matched_native_id,
                             status=status,
+                            error_text=err_text,
                             ended_at=ts if isinstance(ts, str) else None,
                         )
                     if current_turn_id and isinstance(ts, str):
@@ -378,10 +387,44 @@ def _extract_text(content: Any) -> str:
     return ""
 
 
-def _map_status(raw: Any) -> ToolStatus:
-    s = str(raw or "").upper()
+_XML_BLOCK_RE = re.compile(r"<([A-Z][A-Z0-9_]*)>\s*(.*?)\s*</\1>", re.DOTALL)
+_EXIT_CODE_RE = re.compile(r"^Command exited with code (\d+)\.", re.MULTILINE)
+
+
+def _split_user_input(raw: str) -> tuple[str, dict[str, str]]:
+    """Extract `<USER_REQUEST>` body and preserve sibling XML blocks as turn metadata."""
+    matches = list(_XML_BLOCK_RE.finditer(raw))
+    if not matches:
+        return raw, {}
+
+    prompt: str | None = None
+    metadata: dict[str, str] = {}
+    for m in matches:
+        tag = m.group(1)
+        body = m.group(2).strip()
+        if tag == "USER_REQUEST":
+            prompt = body
+        elif body:
+            metadata[tag.lower()] = body
+
+    if prompt is None:
+        return raw, {}
+    return prompt, metadata
+
+
+def _map_result_status(raw_status: Any, content: Any) -> tuple[ToolStatus, str | None]:
+    s = str(raw_status or "").upper()
     if "ERROR" in s or "FAIL" in s or "CANCEL" in s:
-        return "error"
-    if "DONE" in s or "OK" in s or "SUCCESS" in s or "COMPLETE" in s:
-        return "ok"
-    return "ok"
+        return "error", None
+
+    # Antigravity run_command wraps stdout/stderr after "\n\nCommand output:" with a header
+    # like "Command exited with code 128." even when the step status is "DONE".
+    if isinstance(content, str):
+        header = content.split("\n\nCommand output:", 1)[0]
+        m = _EXIT_CODE_RE.search(header)
+        if m:
+            code = int(m.group(1))
+            if code != 0:
+                return "error", f"exit code {code}"
+
+    return "ok", None

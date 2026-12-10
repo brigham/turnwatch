@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS turns (
     turn_index    INTEGER NOT NULL,             -- 1-based monotonic human turn number within session
     native_id     TEXT,                         -- harness message/prompt ID if available
     prompt_text   TEXT NOT NULL DEFAULT '',     -- raw human prompt text (non-tool_result, non-compaction)
+    metadata_json TEXT,                         -- optional JSON object for harness-attached turn metadata/settings
     started_at    TEXT,
     ended_at      TEXT,
     UNIQUE (session_id, turn_index)

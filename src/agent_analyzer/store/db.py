@@ -158,11 +158,12 @@ class CanonicalStore:
         self.conn.execute(
             """
             INSERT INTO turns (
-                id, session_id, turn_index, native_id, prompt_text, started_at, ended_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                id, session_id, turn_index, native_id, prompt_text, metadata_json, started_at, ended_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 native_id = COALESCE(excluded.native_id, turns.native_id),
                 prompt_text = CASE WHEN excluded.prompt_text != '' THEN excluded.prompt_text ELSE turns.prompt_text END,
+                metadata_json = COALESCE(excluded.metadata_json, turns.metadata_json),
                 started_at = COALESCE(turns.started_at, excluded.started_at),
                 ended_at = COALESCE(excluded.ended_at, turns.ended_at)
             """,
@@ -172,6 +173,7 @@ class CanonicalStore:
                 turn.turn_index,
                 turn.native_id,
                 turn.prompt_text,
+                turn.metadata_json,
                 turn.started_at,
                 turn.ended_at,
             ),
@@ -489,6 +491,7 @@ def _row_to_turn(r: sqlite3.Row) -> TurnRecord:
         turn_index=r["turn_index"],
         native_id=r["native_id"],
         prompt_text=r["prompt_text"],
+        metadata_json=r["metadata_json"],
         started_at=r["started_at"],
         ended_at=r["ended_at"],
     )
