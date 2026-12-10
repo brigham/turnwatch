@@ -13,6 +13,7 @@ from agent_analyzer.models import (
     NetworkAccessRecord,
     ToolCategory,
 )
+from agent_analyzer.translators.shell_parser import extract_shell_facts
 
 # Canonical category mapping across harnesses (lowercased tool names)
 _TOOL_CATEGORIES: dict[str, ToolCategory] = {
@@ -348,6 +349,57 @@ def extract_facts(
                     query=None,
                 )
             )
+
+    elif category == "shell":
+        cmd = args.get("command") or args.get("CommandLine") or args.get("cmd")
+        if isinstance(cmd, str) and cmd.strip():
+            eff_cwd = args.get("workdir") or args.get("working_directory") or cwd
+            inferred_files, inferred_urls = extract_shell_facts(
+                cmd, eff_cwd if isinstance(eff_cwd, str) else cwd
+            )
+            seen_files: set[tuple[str, str]] = set()
+            for inf in inferred_files:
+                resolved = (
+                    resolve_path(inf.path_raw, inf.cwd_at_point)
+                    if not inf.is_glob
+                    else None
+                )
+                dedup_key = (inf.mode, resolved or inf.path_raw)
+                if dedup_key in seen_files:
+                    continue
+                seen_files.add(dedup_key)
+                files.append(
+                    FileAccessRecord(
+                        id=f"{tool_call_id}:file:{len(files)}",
+                        tool_call_id=tool_call_id,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        path_raw=inf.path_raw,
+                        path_resolved=resolved,
+                        mode=inf.mode,
+                        is_glob=inf.is_glob,
+                        confidence="inferred",
+                    )
+                )
+
+            seen_urls: set[str] = set()
+            for u in inferred_urls:
+                if u.url in seen_urls:
+                    continue
+                seen_urls.add(u.url)
+                nets.append(
+                    NetworkAccessRecord(
+                        id=f"{tool_call_id}:net:{len(nets)}",
+                        tool_call_id=tool_call_id,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        kind="web_fetch",
+                        url=u.url,
+                        domain=extract_domain(u.url),
+                        query=None,
+                        confidence="inferred",
+                    )
+                )
 
     return files, nets
 

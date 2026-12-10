@@ -605,6 +605,7 @@ function renderFilesView(headerParts, primary, byId, root) {
               turns: new Set(),
               touches: [],
               modified: false,
+              hasExact: false,
             };
             byPath.set(key, entry);
           }
@@ -612,6 +613,7 @@ function renderFilesView(headerParts, primary, byId, root) {
             entry.oob = true;
             entry.oobReason = fa.oob_reason || entry.oobReason;
           }
+          if (fa.confidence !== "inferred") entry.hasExact = true;
           if (WRITE_MODES.has(fa.mode)) entry.modified = true;
           entry.modeCounts.set(fa.mode, (entry.modeCounts.get(fa.mode) || 0) + 1);
           entry.tools.add(call.tool_name);
@@ -620,6 +622,7 @@ function renderFilesView(headerParts, primary, byId, root) {
             turnIndex: turn.turn_index,
             subagent: subLabel,
             mode: fa.mode,
+            confidence: fa.confidence || "exact",
             oob: fa.oob,
             call,
           });
@@ -706,7 +709,9 @@ function renderFilesView(headerParts, primary, byId, root) {
       const display = e.oob ? e.path : relPath(e.path, root);
       const selected = e.path === state.selectedFilePath ? " selected" : "";
       const pathCls = e.oob ? "status-oob" : "";
-      const stateHtml = e.oob ? `<span class="status-oob">OOB</span>` : "";
+      const stateHtml = e.oob
+        ? `<span class="status-oob">OOB</span>`
+        : (!e.hasExact ? `<span class="touch-meta">inferred</span>` : "");
       parts.push(`
         <tr class="${selected}" data-file-path="${esc(e.path)}">
           <td class="mono ${pathCls}" title="${esc(e.path)}">${esc(display)}</td>
@@ -842,6 +847,17 @@ function renderChangePreview(call, targetPath) {
       ? `lines ${args.StartLine}–${args.EndLine ?? "end"}`
       : `offset ${args.offset ?? 1}, limit ${args.limit ?? "all"}`;
     return `<div class="touch-meta mono">${esc(range)}</div>`;
+  }
+
+  // Shell command preview for inferred file accesses
+  if (call.category === "shell") {
+    const cmd = args.command || args.CommandLine || args.cmd || "";
+    if (typeof cmd === "string" && cmd.trim()) {
+      const lines = cmd.trim().split("\n");
+      const preview = lines.slice(0, 12).join("\n");
+      const more = lines.length > 12 ? `\n… (${lines.length - 12} more lines)` : "";
+      return `<pre class="code-block">${esc(preview + more)}</pre>`;
+    }
   }
 
   return "";

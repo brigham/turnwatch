@@ -108,6 +108,7 @@ def _serialize_tool_call(audited: AuditedToolCall) -> dict[str, Any]:
                 "path_resolved": fa.resolved_path,
                 "mode": fa.record.mode,
                 "is_glob": fa.record.is_glob,
+                "confidence": fa.record.confidence,
                 "oob": fa.oob,
                 "oob_reason": fa.oob_reason,
             }
@@ -119,6 +120,7 @@ def _serialize_tool_call(audited: AuditedToolCall) -> dict[str, Any]:
                 "url": na.record.url,
                 "domain": na.record.domain,
                 "query": na.record.query,
+                "confidence": na.record.confidence,
                 "oob": na.oob,
                 "oob_reason": na.oob_reason,
                 "matched_patterns": list(na.matched_patterns),
