@@ -18,6 +18,7 @@ from agent_analyzer.models import (
     ToolCallRecord,
     ToolStatus,
     TurnRecord,
+    UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
 from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
@@ -287,8 +288,38 @@ class CodexTranslator:
                             "turn_id",
                         )
 
-                elif rec_type in ("token_usage_record", "world_state"):
-                    ignore_all("Codex telemetry/world_state snapshot", payload)
+                elif rec_type == "token_usage_record":
+                    if isinstance(payload, dict):
+                        usage = payload.get("usage")
+                        resp_id = payload.get("response_id") or f"ord-{rec.get('ordinal') or tool_seq}"
+                        if isinstance(usage, dict):
+                            store.upsert_usage_event(
+                                UsageEventRecord(
+                                    id=f"{session_id}:usage:{resp_id}",
+                                    session_id=session_id,
+                                    turn_id=current_turn_id,
+                                    input_tokens=int(usage.get("input_tokens") or 0),
+                                    output_tokens=int(usage.get("output_tokens") or 0),
+                                    cache_read_tokens=int(usage.get("cached_input_tokens") or 0),
+                                    cache_write_tokens=int(usage.get("cache_write_input_tokens") or 0),
+                                    reasoning_tokens=int(usage.get("reasoning_output_tokens") or 0),
+                                )
+                            )
+                            ignore("Codex usage total_tokens derived sum", usage, "total_tokens")
+                        ignore(
+                            "Codex token_usage_record aggregate/routing fields",
+                            payload,
+                            "model",
+                            "root_turn_id",
+                            "session_id",
+                            "thread_id",
+                            "thread_token_usage",
+                            "turn_id",
+                            "turn_token_usage",
+                        )
+
+                elif rec_type == "world_state":
+                    ignore_all("Codex world_state snapshot", payload)
 
                 elif rec_type == "event_msg":
                     if isinstance(payload, dict):

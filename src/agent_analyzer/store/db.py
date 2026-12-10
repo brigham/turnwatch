@@ -15,6 +15,7 @@ from agent_analyzer.models import (
     SourceRecord,
     ToolCallRecord,
     TurnRecord,
+    UsageEventRecord,
 )
 from agent_analyzer.store.schema import CORE_DDL, FTS_DDL, SCHEMA_VERSION
 
@@ -329,6 +330,35 @@ class CanonicalStore:
             ),
         )
 
+    def upsert_usage_event(self, usage: UsageEventRecord) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO usage_events (
+                id, session_id, turn_id, input_tokens, output_tokens,
+                cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                turn_id = COALESCE(excluded.turn_id, usage_events.turn_id),
+                input_tokens = MAX(excluded.input_tokens, usage_events.input_tokens),
+                output_tokens = MAX(excluded.output_tokens, usage_events.output_tokens),
+                cache_read_tokens = MAX(excluded.cache_read_tokens, usage_events.cache_read_tokens),
+                cache_write_tokens = MAX(excluded.cache_write_tokens, usage_events.cache_write_tokens),
+                reasoning_tokens = MAX(excluded.reasoning_tokens, usage_events.reasoning_tokens),
+                cost_usd = COALESCE(excluded.cost_usd, usage_events.cost_usd)
+            """,
+            (
+                usage.id,
+                usage.session_id,
+                usage.turn_id,
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.cache_read_tokens,
+                usage.cache_write_tokens,
+                usage.reasoning_tokens,
+                usage.cost_usd,
+            ),
+        )
+
     # --- Queries ---
 
     def get_session(self, session_id: str) -> SessionRecord | None:
@@ -478,6 +508,26 @@ class CanonicalStore:
         ).fetchall()
         return [_row_to_assistant_message(r) for r in rows]
 
+    def get_usage_events_for_turns(self, turn_ids: Sequence[str]) -> list[UsageEventRecord]:
+        if not turn_ids:
+            return []
+        placeholders = ",".join("?" for _ in turn_ids)
+        rows = self.conn.execute(
+            f"SELECT * FROM usage_events WHERE turn_id IN ({placeholders})",
+            list(turn_ids),
+        ).fetchall()
+        return [_row_to_usage_event(r) for r in rows]
+
+    def get_usage_events_for_sessions(self, session_ids: Sequence[str]) -> list[UsageEventRecord]:
+        if not session_ids:
+            return []
+        placeholders = ",".join("?" for _ in session_ids)
+        rows = self.conn.execute(
+            f"SELECT * FROM usage_events WHERE session_id IN ({placeholders})",
+            list(session_ids),
+        ).fetchall()
+        return [_row_to_usage_event(r) for r in rows]
+
     # --- FTS5 Search ---
 
     def search_network_queries(self, fts_query: str) -> list[NetworkAccessRecord]:
@@ -610,4 +660,18 @@ def _row_to_assistant_message(r: sqlite3.Row) -> AssistantMessageRecord:
         phase=r["phase"],
         text=r["text"],
         created_at=r["created_at"],
+    )
+
+
+def _row_to_usage_event(r: sqlite3.Row) -> UsageEventRecord:
+    return UsageEventRecord(
+        id=r["id"],
+        session_id=r["session_id"],
+        turn_id=r["turn_id"],
+        input_tokens=int(r["input_tokens"] or 0),
+        output_tokens=int(r["output_tokens"] or 0),
+        cache_read_tokens=int(r["cache_read_tokens"] or 0),
+        cache_write_tokens=int(r["cache_write_tokens"] or 0),
+        reasoning_tokens=int(r["reasoning_tokens"] or 0),
+        cost_usd=float(r["cost_usd"]) if r["cost_usd"] is not None else None,
     )

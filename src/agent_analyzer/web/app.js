@@ -319,6 +319,9 @@ function renderReport() {
   if (root) parts.push(`<span>Root <strong class="mono">${esc(root)}</strong></span>`);
   if (primary.git_branch) parts.push(`<span>Branch <strong class="mono">${esc(primary.git_branch)}</strong></span>`);
   if (primary.model) parts.push(`<span>Model <strong class="mono">${esc(primary.model)}</strong></span>`);
+  const sessUsage = sumTurnUsage(primary.turns || []);
+  const sessUsageStr = formatUsageShort(sessUsage);
+  if (sessUsageStr) parts.push(`<span>Tokens <strong class="mono">${esc(sessUsageStr)}</strong></span>`);
   parts.push(`</div>`);
 
   if (!primary.turns || primary.turns.length === 0) {
@@ -369,6 +372,8 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
   counts.push(`${s.tool_call_count || 0} calls`);
   if (s.files_written?.length) counts.push(`${s.files_written.length} written`);
   if (s.subagent_count) counts.push(`${s.subagent_count} subagent${s.subagent_count === 1 ? "" : "s"}`);
+  const uShort = formatUsageShort(s.usage);
+  if (uShort) counts.push(`<span class="mono">${esc(uShort)}</span>`);
   if (s.oob_paths?.length) counts.push(`<span class="count-danger">${s.oob_paths.length} OOB path</span>`);
   if (s.flagged_search_count) counts.push(`<span class="count-danger">${s.flagged_search_count} flagged search</span>`);
   else if (s.oob_network_count) counts.push(`<span class="count-warn">${s.oob_network_count} external net</span>`);
@@ -1098,6 +1103,38 @@ function esc(val) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function sumTurnUsage(turns) {
+  const acc = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, cost_usd: null };
+  for (const t of turns) {
+    const u = t.summary?.usage;
+    if (!u) continue;
+    acc.input_tokens += u.input_tokens || 0;
+    acc.output_tokens += u.output_tokens || 0;
+    acc.cache_read_tokens += u.cache_read_tokens || 0;
+    acc.cache_write_tokens += u.cache_write_tokens || 0;
+    acc.reasoning_tokens += u.reasoning_tokens || 0;
+    if (u.cost_usd != null) acc.cost_usd = (acc.cost_usd || 0) + u.cost_usd;
+  }
+  return acc;
+}
+
+function formatUsageShort(u) {
+  if (!u) return "";
+  const totalIn = (u.input_tokens || 0) + (u.cache_read_tokens || 0) + (u.cache_write_tokens || 0);
+  const out = u.output_tokens || 0;
+  if (!totalIn && !out && !(u.cost_usd > 0)) return "";
+  const parts = [];
+  if (totalIn || out) parts.push(`${fmtTok(totalIn)} in / ${fmtTok(out)} out`);
+  if (u.cost_usd > 0) parts.push(`$${u.cost_usd.toFixed(4)}`);
+  return parts.join(" · ");
+}
+
+function fmtTok(n) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
 }
 
 init();

@@ -17,6 +17,7 @@ from agent_analyzer.models import (
     ToolCallRecord,
     ToolStatus,
     TurnRecord,
+    UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
 from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
@@ -453,13 +454,37 @@ class ClaudeTranslator:
                         "role",
                         "stop_reason",
                         "stop_sequence",
-                        "usage",
                         "container",
                         "context_management",
                         "diagnostics",
                         "input_transformations",
                         "stop_details",
                     )
+
+                    usage = msg.get("usage")
+                    if isinstance(usage, dict):
+                        out_details = usage.get("output_tokens_details")
+                        thinking_toks = (
+                            int(out_details.get("thinking_tokens") or 0)
+                            if isinstance(out_details, dict)
+                            else 0
+                        )
+                        if isinstance(out_details, dict):
+                            ignore_all("Anthropic output_tokens_details beyond thinking_tokens", out_details)
+                        msg_native_id = str(msg.get("id") or rec.get("uuid") or f"u-{tool_seq}")
+                        store.upsert_usage_event(
+                            UsageEventRecord(
+                                id=f"{session_id}:usage:{msg_native_id}",
+                                session_id=session_id,
+                                turn_id=current_turn_id,
+                                input_tokens=int(usage.get("input_tokens") or 0),
+                                output_tokens=int(usage.get("output_tokens") or 0),
+                                cache_read_tokens=int(usage.get("cache_read_input_tokens") or 0),
+                                cache_write_tokens=int(usage.get("cache_creation_input_tokens") or 0),
+                                reasoning_tokens=thinking_toks,
+                            )
+                        )
+                        ignore_all("Anthropic usage breakdown telemetry beyond token counts", usage)
 
                     content = msg.get("content")
                     if isinstance(content, list):

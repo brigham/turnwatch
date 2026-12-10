@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from agent_analyzer.models import AssistantMessageRecord, SessionRecord, ToolCallRecord, TurnRecord
+from agent_analyzer.models import (
+    AssistantMessageRecord,
+    SessionRecord,
+    ToolCallRecord,
+    TurnRecord,
+    UsageEventRecord,
+)
 from agent_analyzer.policy.evaluator import (
     AuditPolicy,
     EvaluatedFileAccess,
@@ -26,6 +32,25 @@ class AuditedToolCall:
 
 
 @dataclass(slots=True)
+class UsageSummary:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: float | None = None
+
+    @property
+    def total_tokens(self) -> int:
+        return (
+            self.input_tokens
+            + self.output_tokens
+            + self.cache_read_tokens
+            + self.cache_write_tokens
+        )
+
+
+@dataclass(slots=True)
 class TurnSummary:
     tool_call_count: int = 0
     tool_counts: dict[str, int] = field(default_factory=dict)
@@ -36,6 +61,7 @@ class TurnSummary:
     oob_network_count: int = 0
     flagged_search_count: int = 0
     subagent_count: int = 0
+    usage: UsageSummary = field(default_factory=UsageSummary)
 
 
 @dataclass(slots=True)
@@ -132,6 +158,20 @@ def audit_session(
         if am.turn_id:
             msgs_by_turn[am.turn_id].append(am)
 
+    usage_events = store.get_usage_events_for_turns(all_turn_ids)
+    if sub_ids:
+        seen_usage_ids = {u.id for u in usage_events}
+        for u in store.get_usage_events_for_sessions(sub_ids):
+            if u.id not in seen_usage_ids:
+                usage_events.append(u)
+                seen_usage_ids.add(u.id)
+    usage_by_turn: dict[str, list[UsageEventRecord]] = defaultdict(list)
+    usage_by_session: dict[str, list[UsageEventRecord]] = defaultdict(list)
+    for u in usage_events:
+        if u.turn_id:
+            usage_by_turn[u.turn_id].append(u)
+        usage_by_session[u.session_id].append(u)
+
     files_by_call: dict[str, list[EvaluatedFileAccess]] = defaultdict(list)
     for fa in file_accesses:
         files_by_call[fa.tool_call_id].append(
@@ -178,7 +218,11 @@ def audit_session(
                     tool_calls=t_calls,
                     assistant_messages=msgs_by_turn.get(turn.id, []),
                     subagent_session_ids=[],
-                    summary=_summarize_calls(t_calls, subagent_count=0),
+                    summary=_summarize_calls(
+                        t_calls,
+                        subagent_count=0,
+                        usage_events=usage_by_turn.get(turn.id, []),
+                    ),
                 )
             )
         if orphan_calls_by_session.get(sess.id):
@@ -210,12 +254,14 @@ def audit_session(
         desc_ids = [s.id for s in desc_sessions]
 
         rollup_calls = list(t_calls)
+        rollup_usage = list(usage_by_turn.get(turn.id, []))
         if policy.rollup_subagents:
             for sub_id in desc_ids:
                 sub_audited = audited_by_session.get(sub_id)
                 if sub_audited:
                     for st in sub_audited.turns:
                         rollup_calls.extend(st.tool_calls)
+                rollup_usage.extend(usage_by_session.get(sub_id, []))
 
         primary_audited_turns.append(
             AuditedTurn(
@@ -223,7 +269,11 @@ def audit_session(
                 tool_calls=t_calls,
                 assistant_messages=msgs_by_turn.get(turn.id, []),
                 subagent_session_ids=desc_ids,
-                summary=_summarize_calls(rollup_calls, subagent_count=len(desc_ids)),
+                summary=_summarize_calls(
+                    rollup_calls,
+                    subagent_count=len(desc_ids),
+                    usage_events=rollup_usage,
+                ),
             )
         )
 
@@ -241,7 +291,12 @@ def audit_session(
     )
 
 
-def _summarize_calls(calls: list[AuditedToolCall], *, subagent_count: int) -> TurnSummary:
+def _summarize_calls(
+    calls: list[AuditedToolCall],
+    *,
+    subagent_count: int,
+    usage_events: list[UsageEventRecord] | None = None,
+) -> TurnSummary:
     tool_counts: Counter[str] = Counter()
     files_read: list[str] = []
     files_written: list[str] = []
@@ -277,6 +332,7 @@ def _summarize_calls(calls: list[AuditedToolCall], *, subagent_count: int) -> Tu
             if na.oob_reason == "flagged_search":
                 flagged_search_count += 1
 
+    usage = _summarize_usage(usage_events or [])
     return TurnSummary(
         tool_call_count=len(calls),
         tool_counts=dict(sorted(tool_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
@@ -287,4 +343,30 @@ def _summarize_calls(calls: list[AuditedToolCall], *, subagent_count: int) -> Tu
         oob_network_count=oob_net_count,
         flagged_search_count=flagged_search_count,
         subagent_count=subagent_count,
+        usage=usage,
+    )
+
+
+def _summarize_usage(events: list[UsageEventRecord]) -> UsageSummary:
+    in_t = out_t = cr_t = cw_t = r_t = 0
+    cost: float | None = None
+    seen: set[str] = set()
+    for ev in events:
+        if ev.id in seen:
+            continue
+        seen.add(ev.id)
+        in_t += ev.input_tokens
+        out_t += ev.output_tokens
+        cr_t += ev.cache_read_tokens
+        cw_t += ev.cache_write_tokens
+        r_t += ev.reasoning_tokens
+        if ev.cost_usd is not None:
+            cost = (cost or 0.0) + ev.cost_usd
+    return UsageSummary(
+        input_tokens=in_t,
+        output_tokens=out_t,
+        cache_read_tokens=cr_t,
+        cache_write_tokens=cw_t,
+        reasoning_tokens=r_t,
+        cost_usd=round(cost, 6) if cost is not None else None,
     )

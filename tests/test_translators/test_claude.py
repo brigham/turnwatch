@@ -49,7 +49,15 @@ class ClaudeTranslatorTests(unittest.TestCase):
                 "uuid": "a1",
                 "timestamp": "2026-12-09T10:00:01Z",
                 "message": {
+                    "id": "msg_1",
                     "model": "claude-sonnet-4-5",
+                    "usage": {
+                        "input_tokens": 100,
+                        "output_tokens": 50,
+                        "cache_read_input_tokens": 2000,
+                        "cache_creation_input_tokens": 500,
+                        "output_tokens_details": {"thinking_tokens": 20},
+                    },
                     "content": [
                         {"type": "text", "text": "Let me inspect app.py first."},
                         {
@@ -76,7 +84,15 @@ class ClaudeTranslatorTests(unittest.TestCase):
                 "uuid": "a1_final",
                 "timestamp": "2026-12-09T10:00:02Z",
                 "message": {
+                    "id": "msg_1",
                     "model": "claude-sonnet-4-5",
+                    "usage": {
+                        "input_tokens": 100,
+                        "output_tokens": 80,
+                        "cache_read_input_tokens": 2000,
+                        "cache_creation_input_tokens": 500,
+                        "output_tokens_details": {"thinking_tokens": 20},
+                    },
                     "content": [{"type": "text", "text": "Done inspecting app.py."}],
                 },
             },
@@ -197,6 +213,13 @@ class ClaudeTranslatorTests(unittest.TestCase):
                 t1_msgs = t1_report.sessions[0].turns[0].assistant_messages
                 self.assertEqual([m.text for m in t1_msgs], ["Let me inspect app.py first.", "Done inspecting app.py."])
                 self.assertEqual([m.after_tool_seq for m in t1_msgs], [0, 1])
+                # Deduplicated usage across repeated msg_1 streaming records (MAX output=80, not 50+80=130)
+                t1_usage = t1_report.sessions[0].turns[0].summary.usage
+                self.assertEqual(t1_usage.input_tokens, 100)
+                self.assertEqual(t1_usage.output_tokens, 80)
+                self.assertEqual(t1_usage.cache_read_tokens, 2000)
+                self.assertEqual(t1_usage.cache_write_tokens, 500)
+                self.assertEqual(t1_usage.reasoning_tokens, 20)
 
                 # Audit --last with roll-up and cheating pattern
                 policy = AuditPolicy(flagged_search_patterns=("benchmark-x",), rollup_subagents=True)

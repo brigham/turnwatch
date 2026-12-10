@@ -123,6 +123,19 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
     UNIQUE (session_id, seq)
 );
 
+-- Per-API-call token & cost records (deduplicated by native message/response ID for idempotent tailing)
+CREATE TABLE IF NOT EXISTS usage_events (
+    id                 TEXT PRIMARY KEY,        -- "{session_id}:usage:{native_msg_or_step_id}"
+    session_id         TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    turn_id            TEXT REFERENCES turns(id) ON DELETE CASCADE,
+    input_tokens       INTEGER NOT NULL DEFAULT 0,
+    output_tokens      INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens   INTEGER NOT NULL DEFAULT 0,
+    cost_usd           REAL
+);
+
 -- Normalized file/directory accesses extracted from file tools & patches
 -- (MVP: shell tool calls are NOT parsed into this table)
 CREATE TABLE IF NOT EXISTS file_accesses (

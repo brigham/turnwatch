@@ -111,6 +111,18 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
     UNIQUE (session_id, seq)
 );
 
+CREATE TABLE IF NOT EXISTS usage_events (
+    id                 TEXT PRIMARY KEY,
+    session_id         TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    turn_id            TEXT REFERENCES turns(id) ON DELETE CASCADE,
+    input_tokens       INTEGER NOT NULL DEFAULT 0,
+    output_tokens      INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens   INTEGER NOT NULL DEFAULT 0,
+    cost_usd           REAL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_updated     ON sessions(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_root        ON sessions(root_session_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_parent_turn ON sessions(parent_turn_id);
@@ -133,6 +145,9 @@ CREATE INDEX IF NOT EXISTS idx_net_accesses_kind    ON network_accesses(kind);
 
 CREATE INDEX IF NOT EXISTS idx_asst_msgs_turn       ON assistant_messages(turn_id, after_tool_seq, seq);
 CREATE INDEX IF NOT EXISTS idx_asst_msgs_session    ON assistant_messages(session_id, seq);
+
+CREATE INDEX IF NOT EXISTS idx_usage_events_turn    ON usage_events(turn_id);
+CREATE INDEX IF NOT EXISTS idx_usage_events_session ON usage_events(session_id);
 """
 
 FTS_DDL = """

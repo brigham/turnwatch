@@ -19,6 +19,7 @@ from agent_analyzer.models import (
     ToolCallRecord,
     ToolStatus,
     TurnRecord,
+    UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
 from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
@@ -383,11 +384,12 @@ class OpenCodeTranslator:
 
                     # Filter out synthetic compaction user messages
                     is_compaction = bool(mdata.get("summary") is True or mdata.get("compaction"))
+                    msg_cost = mdata.get("cost")
+                    msg_tokens = mdata.get("tokens")
                     ignore(
                         "OpenCode message metadata not needed in canonical store",
                         mdata,
                         "agent",
-                        "cost",
                         "finish",
                         "mode",
                         "model",
@@ -396,10 +398,30 @@ class OpenCodeTranslator:
                         "providerID",
                         "summary",
                         "time",
-                        "tokens",
                         "error",
                         "system",
                     )
+
+                    if role == "assistant" and isinstance(msg_tokens, dict):
+                        cache = msg_tokens.get("cache")
+                        c_read = int(cache.get("read") or 0) if isinstance(cache, dict) else 0
+                        c_write = int(cache.get("write") or 0) if isinstance(cache, dict) else 0
+                        store.upsert_usage_event(
+                            UsageEventRecord(
+                                id=f"{session_id}:usage:{msg_id}",
+                                session_id=session_id,
+                                turn_id=current_turn_id,
+                                input_tokens=int(msg_tokens.get("input") or 0),
+                                output_tokens=int(msg_tokens.get("output") or 0),
+                                cache_read_tokens=c_read,
+                                cache_write_tokens=c_write,
+                                reasoning_tokens=int(msg_tokens.get("reasoning") or 0),
+                                cost_usd=float(msg_cost) if isinstance(msg_cost, (int, float)) else None,
+                            )
+                        )
+                        ignore("OpenCode tokens total derived sum", msg_tokens, "total")
+                    elif msg_tokens is not None:
+                        ignore_all("Non-assistant message tokens", msg_tokens)
 
                     msg_parts = parts_by_msg.get(msg_id, [])
                     parsed_parts: list[tuple[sqlite3.Row, dict[str, Any]]] = []

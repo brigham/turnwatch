@@ -19,6 +19,7 @@ from agent_analyzer.models import (
     ToolCallRecord,
     ToolStatus,
     TurnRecord,
+    UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
 from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
@@ -257,14 +258,27 @@ class AntigravityTranslator:
                     if isinstance(model, str) and model:
                         session_model = model
                     resp_text = _extract_text(rec.get("content"))
+                    in_toks = rec.get("input_tokens")
+                    out_toks = rec.get("output_tokens")
+                    cache_toks = rec.get("cache_read_tokens")
                     ignore(
-                        "Antigravity planner telemetry & thinking",
+                        "Antigravity planner thinking text",
                         rec,
                         "thinking",
-                        "input_tokens",
-                        "output_tokens",
-                        "cache_read_tokens",
                     )
+
+                    if any(isinstance(v, (int, float)) and v for v in (in_toks, out_toks, cache_toks)):
+                        step_key = str(step_index) if step_index is not None else f"m-{msg_seq}"
+                        store.upsert_usage_event(
+                            UsageEventRecord(
+                                id=f"{session_id}:usage:{step_key}",
+                                session_id=session_id,
+                                turn_id=current_turn_id,
+                                input_tokens=int(in_toks or 0),
+                                output_tokens=int(out_toks or 0),
+                                cache_read_tokens=int(cache_toks or 0),
+                            )
+                        )
 
                     if resp_text.strip():
                         msg_seq += 1

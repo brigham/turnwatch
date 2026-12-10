@@ -17,6 +17,7 @@ from agent_analyzer.models import (
     ToolCallRecord,
     ToolStatus,
     TurnRecord,
+    UsageEventRecord,
 )
 from agent_analyzer.store.db import CanonicalStore
 from agent_analyzer.translators.facts import categorize_tool, extract_facts, summarize_args
@@ -345,12 +346,27 @@ class GeminiTranslator:
                         session_model = model
                     resp_text = _extract_gemini_text(msg.get("content"))
                     msg_native_id = msg.get("id")
+                    tokens = msg.get("tokens")
                     ignore(
-                        "Gemini assistant telemetry fields",
+                        "Gemini assistant thinking text",
                         msg,
                         "thoughts",
-                        "tokens",
                     )
+
+                    if isinstance(tokens, dict):
+                        usage_key = str(msg_native_id) if msg_native_id else f"m-{msg_seq}"
+                        store.upsert_usage_event(
+                            UsageEventRecord(
+                                id=f"{session_id}:usage:{usage_key}",
+                                session_id=session_id,
+                                turn_id=current_turn_id,
+                                input_tokens=int(tokens.get("input") or 0),
+                                output_tokens=int(tokens.get("output") or 0),
+                                cache_read_tokens=int(tokens.get("cached") or 0),
+                                reasoning_tokens=int(tokens.get("thoughts") or 0),
+                            )
+                        )
+                        ignore("Gemini tokens auxiliary/derived counts", tokens, "tool", "total")
 
                     if resp_text.strip():
                         msg_seq += 1

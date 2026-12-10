@@ -52,6 +52,10 @@ def _render_turn(
     sub_note = f", subagents={s.subagent_count}" if s.subagent_count else ""
     lines.append(f"Tools ({s.tool_call_count}{sub_note}): {counts_str}")
 
+    usage_line = _format_usage(s.usage)
+    if usage_line:
+        lines.append(f"Tokens: {usage_line}")
+
     if s.files_read:
         lines.append(f"Files read ({len(s.files_read)}):")
         for p in s.files_read:
@@ -148,3 +152,41 @@ def _one_line(text: str, max_len: int) -> str:
     if len(cleaned) <= max_len:
         return cleaned
     return cleaned[: max_len - 1] + "…"
+
+
+def _format_usage(u: object) -> str:
+    in_t = getattr(u, "input_tokens", 0)
+    out_t = getattr(u, "output_tokens", 0)
+    cr_t = getattr(u, "cache_read_tokens", 0)
+    cw_t = getattr(u, "cache_write_tokens", 0)
+    r_t = getattr(u, "reasoning_tokens", 0)
+    cost = getattr(u, "cost_usd", None)
+    if not any((in_t, out_t, cr_t, cw_t, r_t)) and cost is None:
+        return ""
+    parts: list[str] = []
+    if in_t or cr_t or cw_t:
+        in_str = f"{_fmt_tok(in_t)} in"
+        cache_bits: list[str] = []
+        if cr_t:
+            cache_bits.append(f"{_fmt_tok(cr_t)} cache-read")
+        if cw_t:
+            cache_bits.append(f"{_fmt_tok(cw_t)} cache-write")
+        if cache_bits:
+            in_str += f" ({', '.join(cache_bits)})"
+        parts.append(in_str)
+    if out_t:
+        out_str = f"{_fmt_tok(out_t)} out"
+        if r_t:
+            out_str += f" ({_fmt_tok(r_t)} reasoning)"
+        parts.append(out_str)
+    if cost is not None and cost > 0:
+        parts.append(f"${cost:.4f}")
+    return " · ".join(parts)
+
+
+def _fmt_tok(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)

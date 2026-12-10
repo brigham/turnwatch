@@ -77,6 +77,14 @@ def _serialize_turn(audited: AuditedTurn) -> dict[str, Any]:
             "oob_network_count": sm.oob_network_count,
             "flagged_search_count": sm.flagged_search_count,
             "subagent_count": sm.subagent_count,
+            "usage": {
+                "input_tokens": sm.usage.input_tokens,
+                "output_tokens": sm.usage.output_tokens,
+                "cache_read_tokens": sm.usage.cache_read_tokens,
+                "cache_write_tokens": sm.usage.cache_write_tokens,
+                "reasoning_tokens": sm.usage.reasoning_tokens,
+                "cost_usd": sm.usage.cost_usd,
+            },
         },
         "tool_calls": [_serialize_tool_call(c) for c in audited.tool_calls],
         "assistant_messages": [

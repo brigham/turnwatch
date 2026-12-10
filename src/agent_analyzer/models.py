@@ -124,6 +124,19 @@ class AssistantMessageRecord:
 
 
 @dataclass(slots=True)
+class UsageEventRecord:
+    id: str
+    session_id: str
+    turn_id: str | None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: float | None = None
+
+
+@dataclass(slots=True)
 class SourceCandidate:
     harness: str
     uri: str
