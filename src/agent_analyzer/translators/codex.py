@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 from agent_analyzer.models import (
@@ -162,6 +163,7 @@ class CodexTranslator:
         started_at: str | None = existing_session.started_at if existing_session else None
         updated_at: str | None = existing_session.updated_at if existing_session else None
 
+        batch_call_ids: dict[str, list[str]] = {}
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         with store.transaction():
@@ -376,44 +378,59 @@ class CodexTranslator:
                             if ptype == "function_call"
                             else payload.get("input")
                         )
-                        args_dict = _parse_codex_args(t_name, raw_args)
                         ignore_all("Parsed tool arguments preserved in args_json", raw_args)
 
-                        tool_seq += 1
-                        native_call_id = str(call_id_raw) if call_id_raw else str(tool_seq)
-                        call_id = f"{session_id}:call:{native_call_id}"
-                        category, is_known = categorize_tool(t_name)
-                        if tracker is not None and not is_known and not t_name.startswith("mcp__"):
-                            tracker.record_unknown("tool_name", t_name)
+                        # Unwrap Codex JS-multiplexed `exec` calls (`tools.exec_command(...)`,
+                        # `tools.apply_patch(...)`, `tools.web__run(...)`, etc.)
+                        unwrapped: list[tuple[str, dict[str, Any]]] = []
+                        if ptype == "custom_tool_call" and t_name == "exec" and isinstance(raw_args, str):
+                            unwrapped = _unwrap_codex_exec_js(raw_args)
+                        if not unwrapped:
+                            unwrapped = [(t_name, _parse_codex_args(t_name, raw_args))]
 
-                        store.upsert_tool_call(
-                            ToolCallRecord(
-                                id=call_id,
+                        for sub_idx, (inner_name, args_dict) in enumerate(unwrapped):
+                            tool_seq += 1
+                            base_native = str(call_id_raw) if call_id_raw else str(tool_seq)
+                            native_call_id = (
+                                base_native if len(unwrapped) == 1 else f"{base_native}:{sub_idx}"
+                            )
+                            if len(unwrapped) > 1 and call_id_raw:
+                                batch_call_ids.setdefault(str(call_id_raw), []).append(native_call_id)
+                            call_id = f"{session_id}:call:{native_call_id}"
+                            category, is_known = categorize_tool(inner_name)
+                            if inner_name == "web__run" and args_dict.get("urls") and not args_dict.get("queries"):
+                                category = "web_fetch"
+                            if tracker is not None and not is_known and not inner_name.startswith("mcp__"):
+                                tracker.record_unknown("tool_name", inner_name)
+
+                            store.upsert_tool_call(
+                                ToolCallRecord(
+                                    id=call_id,
+                                    session_id=session_id,
+                                    turn_id=current_turn_id,
+                                    seq=tool_seq,
+                                    native_id=native_call_id,
+                                    tool_name=inner_name,
+                                    category=category,
+                                    args_json=json.dumps(args_dict, ensure_ascii=False, sort_keys=True),
+                                    args_summary=summarize_args(inner_name, category, args_dict),
+                                    status="pending",
+                                    started_at=ts if isinstance(ts, str) else None,
+                                )
+                            )
+                            files, nets = extract_facts(
+                                tool_call_id=call_id,
                                 session_id=session_id,
                                 turn_id=current_turn_id,
-                                seq=tool_seq,
-                                native_id=native_call_id,
-                                tool_name=t_name,
+                                tool_name=inner_name,
                                 category=category,
-                                args_json=json.dumps(args_dict, ensure_ascii=False, sort_keys=True),
-                                args_summary=summarize_args(t_name, category, args_dict),
-                                status="pending",
-                                started_at=ts if isinstance(ts, str) else None,
+                                args=args_dict,
+                                cwd=session_cwd,
                             )
-                        )
-                        files, nets = extract_facts(
-                            tool_call_id=call_id,
-                            session_id=session_id,
-                            turn_id=current_turn_id,
-                            tool_name=t_name,
-                            category=category,
-                            args=args_dict,
-                            cwd=session_cwd,
-                        )
-                        for fa in files:
-                            store.upsert_file_access(fa)
-                        for na in nets:
-                            store.upsert_network_access(na)
+                            for fa in files:
+                                store.upsert_file_access(fa)
+                            for na in nets:
+                                store.upsert_network_access(na)
 
                     elif ptype == "local_shell_call":
                         call_id_raw = payload.get("call_id")
@@ -502,12 +519,13 @@ class CodexTranslator:
                         ignore_all("Raw tool output not stored in canonical DB", output)
                         if isinstance(call_id_raw, str) and call_id_raw:
                             status: ToolStatus = _infer_output_status(output)
-                            store.update_tool_call_result(
-                                session_id,
-                                call_id_raw,
-                                status=status,
-                                ended_at=ts if isinstance(ts, str) else None,
-                            )
+                            for nid in batch_call_ids.get(call_id_raw, [call_id_raw]):
+                                store.update_tool_call_result(
+                                    session_id,
+                                    nid,
+                                    status=status,
+                                    ended_at=ts if isinstance(ts, str) else None,
+                                )
 
                     elif ptype in ("reasoning", "additional_tools"):
                         ignore_all("Codex reasoning/tool-declaration response_item", payload)
@@ -565,6 +583,189 @@ def _parse_codex_args(tool_name: str, raw: Any) -> dict[str, Any]:
             return {"command": raw}
         return {"input": raw}
     return {}
+
+
+_TOOLS_CALL_RE = re.compile(r"\btools\.([A-Za-z0-9_]+)\s*\(")
+_JS_KEY_RE = re.compile(r'(?P<key>[A-Za-z_][A-Za-z0-9_]*|"[A-Za-z_][A-Za-z0-9_]*")\s*:\s*')
+
+
+def _unwrap_codex_exec_js(raw: str) -> list[tuple[str, dict[str, Any]]]:
+    """Deterministically extract `tools.<name>(...)` calls from Codex's JS `exec` wrapper."""
+    results: list[tuple[str, dict[str, Any]]] = []
+    pos = 0
+    n = len(raw)
+
+    while pos < n:
+        m = _TOOLS_CALL_RE.search(raw, pos)
+        if not m:
+            break
+        inner_name = m.group(1)
+        arg_start = m.end()
+        arg_end = _find_matching_paren(raw, arg_start - 1)
+        if arg_end == -1:
+            break
+        arg_src = raw[arg_start:arg_end].strip()
+        pos = arg_end + 1
+
+        parsed_args = _parse_js_tool_arg(inner_name, arg_src)
+        results.append((inner_name, parsed_args))
+
+    return results
+
+
+def _parse_js_tool_arg(tool_name: str, arg_src: str) -> dict[str, Any]:
+    if not arg_src:
+        return {}
+    # Single JS string literal argument (e.g., tools.apply_patch(`*** Begin Patch...`))
+    if arg_src[0] in ('"', "'", "`"):
+        val, _ = _read_js_string(arg_src, 0)
+        if val is not None:
+            if tool_name == "apply_patch":
+                return {"patch": val}
+            return {"input": val}
+
+    # JS object literal: extract key-value fields deterministically
+    if tool_name == "exec_command":
+        cmd = _extract_js_string_field(arg_src, "cmd") or _extract_js_string_field(arg_src, "command")
+        out: dict[str, Any] = {}
+        if cmd is not None:
+            out["cmd"] = cmd
+        just = _extract_js_string_field(arg_src, "justification")
+        if just is not None:
+            out["justification"] = just
+        wd = _extract_js_string_field(arg_src, "workdir") or _extract_js_string_field(arg_src, "working_directory")
+        if wd is not None:
+            out["workdir"] = wd
+        return out or {"raw": arg_src}
+
+    if tool_name == "web__run":
+        queries = _extract_all_js_string_fields(arg_src, "q")
+        refs = _extract_all_js_string_fields(arg_src, "ref_id")
+        urls = [r for r in refs if r.startswith(("http://", "https://"))]
+        urls.extend(u for u in _extract_all_js_string_fields(arg_src, "url") if u.startswith(("http://", "https://")))
+        out = {}
+        if queries:
+            out["queries"] = list(dict.fromkeys(queries))
+        if urls:
+            out["urls"] = list(dict.fromkeys(urls))
+        if not out:
+            out["raw"] = arg_src
+        return out
+
+    if tool_name == "write_stdin":
+        chars = _extract_js_string_field(arg_src, "chars")
+        return {"chars": chars} if chars is not None else {"raw": arg_src}
+
+    # Fallback: try JSON or return raw
+    if arg_src.startswith("{"):
+        try:
+            obj = json.loads(arg_src)
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            pass
+    return {"raw": arg_src}
+
+
+def _find_matching_paren(text: str, open_idx: int) -> int:
+    """Find matching `)` for `(` at `open_idx`, skipping JS string literals."""
+    depth = 0
+    i = open_idx
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ('"', "'", "`"):
+            _, end_i = _read_js_string(text, i)
+            if end_i == -1:
+                return -1
+            i = end_i
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _read_js_string(text: str, start: int) -> tuple[str | None, int]:
+    """Read a JS `"..."`, `'...'`, or `` `...` `` string literal starting at `start`."""
+    quote = text[start]
+    i = start + 1
+    n = len(text)
+    chars: list[str] = []
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = text[i + 1]
+            escapes = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'", "`": "`"}
+            chars.append(escapes.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == quote:
+            return "".join(chars), i + 1
+        chars.append(ch)
+        i += 1
+    return None, -1
+
+
+def _extract_js_string_field(text: str, field_name: str) -> str | None:
+    vals = _extract_all_js_string_fields(text, field_name)
+    return vals[0] if vals else None
+
+
+def _extract_all_js_string_fields(text: str, field_name: str) -> list[str]:
+    """Scan JS object text for `field_name: <string literal>` outside of other string literals."""
+    found: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ('"', "'", "`"):
+            # Could be a quoted property key like `"q": "..."`
+            val, end_i = _read_js_string(text, i)
+            if end_i == -1:
+                break
+            j = end_i
+            while j < n and text[j].isspace():
+                j += 1
+            if val == field_name and j < n and text[j] == ":":
+                j += 1
+                while j < n and text[j].isspace():
+                    j += 1
+                if j < n and text[j] in ('"', "'", "`"):
+                    sval, s_end = _read_js_string(text, j)
+                    if sval is not None:
+                        found.append(sval)
+                        i = s_end
+                        continue
+            i = end_i
+            continue
+
+        if ch.isalpha() or ch == "_":
+            start = i
+            while i < n and (text[i].isalnum() or text[i] == "_"):
+                i += 1
+            ident = text[start:i]
+            j = i
+            while j < n and text[j].isspace():
+                j += 1
+            if ident == field_name and j < n and text[j] == ":":
+                j += 1
+                while j < n and text[j].isspace():
+                    j += 1
+                if j < n and text[j] in ('"', "'", "`"):
+                    sval, s_end = _read_js_string(text, j)
+                    if sval is not None:
+                        found.append(sval)
+                        i = s_end
+                        continue
+            continue
+
+        i += 1
+    return found
 
 
 def _extract_codex_text(content: Any) -> str:

@@ -51,11 +51,13 @@ _TOOL_CATEGORIES: dict[str, ToolCategory] = {
     "shell": "shell",
     "exec": "shell",
     "exec_command": "shell",
+    "write_stdin": "shell",
     # Web search
     "websearch": "web_search",
     "web_search": "web_search",
     "search_web": "web_search",
     "google_web_search": "web_search",
+    "web__run": "web_search",
     # Web fetch
     "webfetch": "web_fetch",
     "web_fetch": "web_fetch",
@@ -110,9 +112,15 @@ def extract_domain(url_or_domain: str | None) -> str | None:
 def summarize_args(tool_name: str, category: ToolCategory, args: dict[str, Any]) -> str:
     """Create a deterministic 1-line summary of tool arguments for display & FTS."""
     if category == "shell":
-        cmd = args.get("command") or args.get("CommandLine") or args.get("cmd") or ""
+        cmd = args.get("command") or args.get("CommandLine") or args.get("cmd") or args.get("chars") or ""
         return _truncate(str(cmd).replace("\n", " "), 160)
     if category in ("file_read", "file_write"):
+        if tool_name.strip().lower() == "apply_patch":
+            patch_text = args.get("patch") or args.get("input") or ""
+            if isinstance(patch_text, str):
+                paths = [p for _, p in parse_apply_patch_paths(patch_text)]
+                if paths:
+                    return _truncate(", ".join(paths), 160)
         path = (
             args.get("file_path")
             or args.get("filePath")
@@ -130,6 +138,10 @@ def summarize_args(tool_name: str, category: ToolCategory, args: dict[str, Any])
             return _truncate(f"{pattern} in {path}", 160)
         return _truncate(str(pattern or path), 160)
     if category == "web_search":
+        if "queries" in args or "urls" in args:
+            parts = [*(str(q) for q in (args.get("queries") or [])), *(str(u) for u in (args.get("urls") or []))]
+            if parts:
+                return _truncate(" | ".join(parts), 160)
         query = args.get("query") or args.get("q") or ""
         domain = args.get("domain") or ""
         return _truncate(f"{query} (domain={domain})" if domain else str(query), 160)
@@ -263,26 +275,63 @@ def extract_facts(
             )
 
     elif category == "web_search":
-        query = args.get("query") or args.get("q")
-        domain_raw = args.get("domain") or args.get("allowed_domains")
-        domain = None
-        if isinstance(domain_raw, str):
-            domain = extract_domain(domain_raw)
-        elif isinstance(domain_raw, list) and len(domain_raw) == 1 and isinstance(domain_raw[0], str):
-            domain = extract_domain(domain_raw[0])
-        if isinstance(query, str) and query:
-            nets.append(
-                NetworkAccessRecord(
-                    id=f"{tool_call_id}:net:0",
-                    tool_call_id=tool_call_id,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    kind="web_search",
-                    url=None,
-                    domain=domain,
-                    query=query,
+        ordinal = 0
+        # Support batched web__run ({queries: [...], urls: [...]}) as well as single query
+        queries_list = args.get("queries")
+        if isinstance(queries_list, list):
+            for q in queries_list:
+                if isinstance(q, str) and q:
+                    nets.append(
+                        NetworkAccessRecord(
+                            id=f"{tool_call_id}:net:{ordinal}",
+                            tool_call_id=tool_call_id,
+                            session_id=session_id,
+                            turn_id=turn_id,
+                            kind="web_search",
+                            url=None,
+                            domain=None,
+                            query=q,
+                        )
+                    )
+                    ordinal += 1
+        urls_list = args.get("urls")
+        if isinstance(urls_list, list):
+            for u in urls_list:
+                if isinstance(u, str) and u:
+                    nets.append(
+                        NetworkAccessRecord(
+                            id=f"{tool_call_id}:net:{ordinal}",
+                            tool_call_id=tool_call_id,
+                            session_id=session_id,
+                            turn_id=turn_id,
+                            kind="web_fetch",
+                            url=u,
+                            domain=extract_domain(u),
+                            query=None,
+                        )
+                    )
+                    ordinal += 1
+        if ordinal == 0:
+            query = args.get("query") or args.get("q")
+            domain_raw = args.get("domain") or args.get("allowed_domains")
+            domain = None
+            if isinstance(domain_raw, str):
+                domain = extract_domain(domain_raw)
+            elif isinstance(domain_raw, list) and len(domain_raw) == 1 and isinstance(domain_raw[0], str):
+                domain = extract_domain(domain_raw[0])
+            if isinstance(query, str) and query:
+                nets.append(
+                    NetworkAccessRecord(
+                        id=f"{tool_call_id}:net:0",
+                        tool_call_id=tool_call_id,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        kind="web_search",
+                        url=None,
+                        domain=domain,
+                        query=query,
+                    )
                 )
-            )
 
     elif category == "web_fetch":
         url = args.get("url") or args.get("Url")

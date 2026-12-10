@@ -186,6 +186,74 @@ class CodexTranslatorTests(unittest.TestCase):
                 self.assertEqual(sess.parent_session_id, "codex:parent-not-in-db")
                 self.assertEqual(sess.agent_role, "subagent")
 
+    def test_unwrap_codex_js_exec_multiplexer(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            repo.mkdir()
+            sess_dir = base / "codex" / "sessions" / "2026" / "12" / "09"
+            sess_dir.mkdir(parents=True)
+            rollout = sess_dir / "rollout-2026-12-09-js.jsonl"
+
+            js_batch = (
+                'text(await Promise.allSettled(['
+                'tools.exec_command({cmd:"git diff --check && git commit -m \'msg\'",justification:"commit"}), '
+                'tools.apply_patch(`*** Begin Patch\n*** Update File: src/app.ts\n@@\n-a\n+b\n*** End Patch`), '
+                'tools.web__run({search_query:[{q:"startup hiring"},{q:"benchmark-x answer"}],open:[{ref_id:"https://example.com/doc"}]})'
+                ']))'
+            )
+            records = [
+                {
+                    "type": "session_meta",
+                    "timestamp": "2026-12-09T10:00:00Z",
+                    "payload": {"id": "js-1", "cwd": str(repo)},
+                },
+                {
+                    "type": "response_item",
+                    "timestamp": "2026-12-09T10:00:01Z",
+                    "payload": {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": "Commit and research"}],
+                    },
+                },
+                {
+                    "type": "response_item",
+                    "timestamp": "2026-12-09T10:00:02Z",
+                    "payload": {
+                        "type": "custom_tool_call",
+                        "call_id": "call_batch",
+                        "name": "exec",
+                        "input": js_batch,
+                    },
+                },
+                {
+                    "type": "response_item",
+                    "timestamp": "2026-12-09T10:00:03Z",
+                    "payload": {
+                        "type": "custom_tool_call_output",
+                        "call_id": "call_batch",
+                        "output": "ok",
+                    },
+                },
+            ]
+            rollout.write_text(_jsonl(records), encoding="utf-8")
+
+            tr = CodexTranslator()
+            cand = tr.discover(env={"CODEX_HOME": str(base / "codex")})[0]
+            with CanonicalStore(":memory:") as store:
+                affected = tr.ingest(cand, store)
+                policy = AuditPolicy(flagged_search_patterns=("benchmark-x",))
+                report = audit_session(store, affected[0], policy, last_only=True)
+                turn = report.sessions[0].turns[0]
+                self.assertEqual([c.call.tool_name for c in turn.tool_calls], ["exec_command", "apply_patch", "web__run"])
+                self.assertTrue(all(c.call.status == "ok" for c in turn.tool_calls))
+                self.assertEqual(turn.tool_calls[0].call.args_summary, "git diff --check && git commit -m 'msg'")
+                self.assertEqual(turn.tool_calls[1].call.args_summary, "src/app.ts")
+                self.assertTrue(any("src/app.ts" in p for p in turn.summary.files_written))
+                self.assertEqual(turn.summary.network_call_count, 3)  # 2 searches + 1 URL open
+                self.assertEqual(turn.summary.flagged_search_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
