@@ -53,7 +53,7 @@ class AntigravityTranslatorTests(unittest.TestCase):
                         {"name": "read_file", "args": {"Path": str(repo / "SPEC.md")}},
                         {"name": "read_file", "args": {"Path": "/etc/hosts"}},
                         {"name": "search_web", "args": {"query": "benchmark solution"}},
-                        {"name": "run_command", "args": {"CommandLine": "git commit -m x"}},
+                        {"name": "run_command", "args": {"CommandLine": "git commit -m x", "BypassSandbox": True}},
                         {"name": "run_command", "args": {"CommandLine": "echo fake"}},
                     ],
                 },
@@ -105,6 +105,10 @@ class AntigravityTranslatorTests(unittest.TestCase):
                 self.assertIn("additional_metadata", meta)
                 self.assertEqual([c.call.status for c in turn.tool_calls], ["ok", "error", "ok", "error", "ok"])
                 self.assertEqual(turn.tool_calls[3].call.error_text, "exit code 128")
+                self.assertIs(turn.tool_calls[3].call.sandboxed, False)
+                self.assertEqual(turn.tool_calls[3].call.permission_decision, "escalated")
+                self.assertIs(turn.tool_calls[4].call.sandboxed, True)
+                self.assertEqual(turn.summary.escalated_count, 1)
                 self.assertEqual(turn.summary.flagged_search_count, 1)
                 self.assertTrue(any("hosts" in p for p in turn.summary.oob_paths))
 

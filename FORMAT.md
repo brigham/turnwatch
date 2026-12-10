@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     cwd                  TEXT,                  -- normalized workspace path if known; NULL if harness omits (e.g. Antigravity)
     git_branch           TEXT,
     model                TEXT,
+    permission_mode      TEXT,                  -- harness permission/sandbox policy (e.g. 'acceptEdits', 'on-request')
     started_at           TEXT,                  -- ISO-8601 UTC
     updated_at           TEXT,                  -- ISO-8601 UTC
     UNIQUE (harness, native_id)
@@ -101,10 +102,13 @@ CREATE TABLE IF NOT EXISTS tool_calls (
                   )),
     args_json     TEXT NOT NULL DEFAULT '{}',   -- parsed JSON object (after unwrapping double-encoded strings)
     args_summary  TEXT NOT NULL DEFAULT '',     -- deterministic 1-line summary (path, command, query, URL)
-    status        TEXT NOT NULL DEFAULT 'unknown' CHECK (status IN ('pending', 'ok', 'error', 'unknown')),
-    error_text    TEXT,
-    output_text   TEXT,                         -- optional tool result output (only populated with --include-outputs)
-    started_at    TEXT,
+    status               TEXT NOT NULL DEFAULT 'unknown' CHECK (status IN ('pending', 'ok', 'error', 'unknown')),
+    error_text           TEXT,
+    output_text          TEXT,                  -- optional tool result output (only populated with --include-outputs)
+    sandboxed            INTEGER,               -- nullable boolean: 1=sandboxed, 0=unsandboxed/escalated, NULL=unknown
+    permission_decision  TEXT,                  -- nullable: 'allowed' | 'denied' | 'escalated' | 'auto' | raw value
+    permission_reason    TEXT,                  -- optional justification or decision source
+    started_at           TEXT,
     ended_at      TEXT,
     duration_ms   INTEGER,
     UNIQUE (session_id, seq)

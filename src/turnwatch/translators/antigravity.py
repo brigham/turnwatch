@@ -317,6 +317,16 @@ class AntigravityTranslator:
                             if tracker is not None and not is_known:
                                 tracker.record_unknown("tool_name", t_name)
 
+                            sandboxed: bool | None = None
+                            perm_decision: str | None = None
+                            if category == "shell":
+                                bypass = args_dict.get("BypassSandbox")
+                                if bypass is True:
+                                    sandboxed = False
+                                    perm_decision = "escalated"
+                                else:
+                                    sandboxed = True
+
                             store.upsert_tool_call(
                                 ToolCallRecord(
                                     id=call_id,
@@ -329,6 +339,8 @@ class AntigravityTranslator:
                                     args_json=json.dumps(args_dict, ensure_ascii=False, sort_keys=True),
                                     args_summary=summarize_args(t_name, category, args_dict),
                                     status="pending",
+                                    sandboxed=sandboxed,
+                                    permission_decision=perm_decision,
                                     started_at=ts if isinstance(ts, str) else None,
                                 )
                             )
@@ -364,7 +376,9 @@ class AntigravityTranslator:
                     ignore_all("Antigravity structured tool-result content if non-string", result_content)
                     if pending_calls:
                         matched_native_id = pending_calls.popleft()
-                        status, err_text = _map_result_status(rec_status, result_content)
+                        status, err_text, perm_dec, perm_reason = _map_result_status(
+                            rec_status, result_content
+                        )
                         out_text = cap_output(result_content) if include_outputs else None
                         store.update_tool_call_result(
                             session_id,
@@ -372,6 +386,8 @@ class AntigravityTranslator:
                             status=status,
                             error_text=err_text,
                             output_text=out_text,
+                            permission_decision=perm_dec,
+                            permission_reason=perm_reason,
                             ended_at=ts if isinstance(ts, str) else None,
                         )
                     if current_turn_id and isinstance(ts, str):
@@ -450,10 +466,17 @@ def _split_user_input(raw: str) -> tuple[str, dict[str, str]]:
     return prompt, metadata
 
 
-def _map_result_status(raw_status: Any, content: Any) -> tuple[ToolStatus, str | None]:
+def _map_result_status(
+    raw_status: Any, content: Any
+) -> tuple[ToolStatus, str | None, str | None, str | None]:
     s = str(raw_status or "").upper()
+    if isinstance(content, str):
+        lower = content[:400].lower()
+        if "user denied permission" in lower or "permission check failed" in lower:
+            return "error", "permission denied", "denied", "user denied permission"
+
     if "ERROR" in s or "FAIL" in s or "CANCEL" in s:
-        return "error", None
+        return "error", None, None, None
 
     # Antigravity run_command wraps stdout/stderr after "\n\nCommand output:" with a header
     # like "Command exited with code 128." even when the step status is "DONE".
@@ -463,6 +486,6 @@ def _map_result_status(raw_status: Any, content: Any) -> tuple[ToolStatus, str |
         if m:
             code = int(m.group(1))
             if code != 0:
-                return "error", f"exit code {code}"
+                return "error", f"exit code {code}", None, None
 
-    return "ok", None
+    return "ok", None, None, None

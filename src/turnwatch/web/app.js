@@ -5,6 +5,7 @@ const state = {
   harnessFilter: "",
   activeView: "timeline",
   fileModeFilter: "all",
+  permFilter: "all",
   lastOnly: true,
   rollup: true,
   textFilter: "",
@@ -31,6 +32,7 @@ const els = {
   statePill: document.getElementById("state-pill"),
   viewTimeline: document.getElementById("view-timeline"),
   viewFiles: document.getElementById("view-files"),
+  viewPermissions: document.getElementById("view-permissions"),
   scopeLast: document.getElementById("scope-last"),
   scopeAll: document.getElementById("scope-all"),
   rollupToggle: document.getElementById("rollup-toggle"),
@@ -97,11 +99,12 @@ function bindEvents() {
     }
   });
 
-  for (const btn of [els.viewTimeline, els.viewFiles]) {
+  for (const btn of [els.viewTimeline, els.viewFiles, els.viewPermissions]) {
     btn.addEventListener("click", () => {
       state.activeView = btn.dataset.view;
       els.viewTimeline.classList.toggle("active", state.activeView === "timeline");
       els.viewFiles.classList.toggle("active", state.activeView === "files");
+      els.viewPermissions.classList.toggle("active", state.activeView === "permissions");
       closeInspector();
       renderReport();
     });
@@ -325,6 +328,7 @@ function renderReport() {
   if (root) parts.push(`<span>Root <strong class="mono">${esc(root)}</strong></span>`);
   if (primary.git_branch) parts.push(`<span>Branch <strong class="mono">${esc(primary.git_branch)}</strong></span>`);
   if (primary.model) parts.push(`<span>Model <strong class="mono">${esc(primary.model)}</strong></span>`);
+  if (primary.permission_mode) parts.push(`<span>Permissions <strong class="mono">${esc(primary.permission_mode)}</strong></span>`);
   const sessUsage = sumTurnUsage(primary.turns || []);
   const sessUsageStr = formatUsageShort(sessUsage);
   if (sessUsageStr) parts.push(`<span>Tokens <strong class="mono">${esc(sessUsageStr)}</strong></span>`);
@@ -338,6 +342,11 @@ function renderReport() {
 
   if (state.activeView === "files") {
     renderFilesView(parts, primary, byId, root);
+    return;
+  }
+
+  if (state.activeView === "permissions") {
+    renderPermissionsView(parts, primary, byId, root);
     return;
   }
 
@@ -594,6 +603,8 @@ function formatCallState(c) {
     return `<span class="status-oob">Flagged</span>`;
   }
   if ((c.network_accesses || []).some((n) => n.oob)) return `<span class="status-warn">External</span>`;
+  if (c.permission_decision === "denied") return `<span class="status-oob">Denied</span>`;
+  if (c.permission_decision === "escalated" || c.sandboxed === false) return `<span class="status-warn">Escalated</span>`;
   if (c.status === "error") return `<span class="status-error">Error</span>`;
   if (c.status === "pending") return `<span class="status-pending">Pending</span>`;
   return "";
@@ -615,6 +626,9 @@ function openInspector(call) {
   if (call.started_at) parts.push(`<span class="kv-key">Started</span><span class="kv-val mono">${esc(call.started_at)}</span>`);
   if (call.ended_at) parts.push(`<span class="kv-key">Ended</span><span class="kv-val mono">${esc(call.ended_at)}</span>`);
   if (call.duration_ms != null) parts.push(`<span class="kv-key">Duration</span><span class="kv-val mono">${call.duration_ms} ms</span>`);
+  if (call.sandboxed != null) parts.push(`<span class="kv-key">Sandboxed</span><span class="kv-val mono">${call.sandboxed ? "yes" : "no (unsandboxed)"}</span>`);
+  if (call.permission_decision) parts.push(`<span class="kv-key">Permission</span><span class="kv-val mono">${esc(call.permission_decision)}</span>`);
+  if (call.permission_reason) parts.push(`<span class="kv-key">Reason</span><span class="kv-val">${esc(call.permission_reason)}</span>`);
   if (call.error_text) parts.push(`<span class="kv-key">Error</span><span class="kv-val mono status-error">${esc(call.error_text)}</span>`);
   parts.push(`</div>`);
 
@@ -673,6 +687,147 @@ function closeInspector() {
   state.selectedFilePath = null;
   els.inspector.classList.add("hidden");
   els.canvas.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
+}
+
+function renderPermissionsView(headerParts, primary, byId, root) {
+  const rows = [];
+  const callLookup = new Map();
+
+  for (const turn of primary.turns) {
+    const groups = [{ label: null, calls: turn.tool_calls || [] }];
+    if (state.rollup) {
+      for (const subId of turn.subagent_session_ids || []) {
+        const sub = byId.get(subId);
+        if (!sub) continue;
+        groups.push({
+          label: sub.native_id,
+          calls: (sub.turns || []).flatMap((st) => st.tool_calls || []),
+        });
+      }
+    }
+    for (const { label: subLabel, calls } of groups) {
+      for (const call of calls) {
+        const isDenied = call.permission_decision === "denied";
+        const isEscalated = !isDenied && (call.permission_decision === "escalated" || call.sandboxed === false);
+        const isSandboxed = call.sandboxed === true && !isDenied && !isEscalated;
+        if (!isDenied && !isEscalated && !isSandboxed && !call.permission_decision) continue;
+        callLookup.set(call.id, call);
+        rows.push({ turnIndex: turn.turn_index, subagent: subLabel, call, isDenied, isEscalated, isSandboxed });
+      }
+    }
+  }
+
+  // Sort: denied first, then escalated, then sandboxed/allowed
+  rows.sort((a, b) => {
+    const rank = (r) => (r.isDenied ? 0 : r.isEscalated ? 1 : 2);
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    return a.call.seq - b.call.seq;
+  });
+
+  const deniedCount = rows.filter((r) => r.isDenied).length;
+  const escalatedCount = rows.filter((r) => r.isEscalated).length;
+  const sandboxedCount = rows.filter((r) => r.isSandboxed).length;
+
+  const filtered = rows.filter((r) => {
+    if (state.permFilter === "escalated" && !r.isEscalated) return false;
+    if (state.permFilter === "denied" && !r.isDenied) return false;
+    if (state.permFilter === "sandboxed" && !r.isSandboxed) return false;
+    if (state.textFilter) {
+      const q = state.textFilter;
+      const hay = `${r.call.tool_name} ${r.call.args_summary || ""} ${r.call.permission_reason || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const stats = [
+    `${rows.length} permission-tracked call${rows.length === 1 ? "" : "s"}`,
+    escalatedCount ? `<span class="count-warn">${escalatedCount} escalated</span>` : "0 escalated",
+    deniedCount ? `<span class="count-danger">${deniedCount} denied</span>` : "0 denied",
+    `${sandboxedCount} sandboxed`,
+  ];
+
+  const tabs = [
+    { id: "all", label: `All (${rows.length})` },
+    { id: "escalated", label: `Escalated (${escalatedCount})` },
+    { id: "denied", label: `Denied (${deniedCount})` },
+    { id: "sandboxed", label: `Sandboxed (${sandboxedCount})` },
+  ];
+
+  const parts = [...headerParts];
+  parts.push(`
+    <div class="files-toolbar">
+      <div class="files-stats">${stats.join(" · ")}</div>
+      <div class="filter-tabs" role="tablist" aria-label="Filter permission events">
+        ${tabs
+          .map(
+            (t) =>
+              `<button type="button" class="filter-tab${state.permFilter === t.id ? " active" : ""}" data-perm-filter="${t.id}">${esc(t.label)}</button>`
+          )
+          .join("")}
+      </div>
+    </div>
+  `);
+
+  if (filtered.length === 0) {
+    parts.push(`<div class="empty-state">No permission or sandbox events match the current filter.</div>`);
+    els.canvas.innerHTML = parts.join("");
+  } else {
+    parts.push(`
+      <table class="calls-table">
+        <thead>
+          <tr>
+            <th class="col-seq">#</th>
+            <th class="col-tool">Tool</th>
+            <th>Command / Summary</th>
+            <th class="col-tools">Reason</th>
+            <th class="col-status">Decision</th>
+          </tr>
+        </thead>
+        <tbody>
+    `);
+    for (const r of filtered) {
+      const c = r.call;
+      const selected = c.id === state.selectedCallId ? " selected" : "";
+      const summary = shortenSummary(c.args_summary || "", root);
+      const stateHtml = r.isDenied
+        ? `<span class="status-oob">Denied</span>`
+        : r.isEscalated
+          ? `<span class="status-warn">Escalated</span>`
+          : r.isSandboxed
+            ? `<span class="touch-meta">Sandboxed</span>`
+            : `<span class="touch-meta">${esc(c.permission_decision || "")}</span>`;
+      parts.push(`
+        <tr class="${selected}" data-call-id="${esc(c.id)}">
+          <td class="col-seq mono">#${c.seq}</td>
+          <td class="col-tool mono">${esc(c.tool_name)}</td>
+          <td class="mono" title="${esc(c.args_summary || "")}">${esc(summary)}</td>
+          <td class="col-tools" title="${esc(c.permission_reason || "")}">${esc(c.permission_reason || "")}</td>
+          <td class="col-status">${stateHtml}</td>
+        </tr>
+      `);
+    }
+    parts.push(`</tbody></table>`);
+    els.canvas.innerHTML = parts.join("");
+  }
+
+  els.canvas.querySelectorAll("button[data-perm-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.permFilter = btn.dataset.permFilter;
+      renderReport();
+    });
+  });
+
+  els.canvas.querySelectorAll("tr[data-call-id]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const call = callLookup.get(row.dataset.callId);
+      if (call) openInspector(call);
+    });
+  });
+
+  if (state.selectedCallId && callLookup.has(state.selectedCallId)) {
+    openInspector(callLookup.get(state.selectedCallId));
+  }
 }
 
 const WRITE_MODES = new Set(["write", "create", "delete", "rename"]);

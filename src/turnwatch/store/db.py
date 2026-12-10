@@ -131,8 +131,9 @@ class CanonicalStore:
             INSERT INTO sessions (
                 id, harness, native_id, source_id, root_session_id,
                 parent_session_id, parent_turn_id, parent_tool_call_id,
-                agent_role, title, cwd, git_branch, model, started_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                agent_role, title, cwd, git_branch, model, permission_mode,
+                started_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 source_id = excluded.source_id,
                 root_session_id = excluded.root_session_id,
@@ -144,6 +145,7 @@ class CanonicalStore:
                 cwd = COALESCE(excluded.cwd, sessions.cwd),
                 git_branch = COALESCE(excluded.git_branch, sessions.git_branch),
                 model = COALESCE(excluded.model, sessions.model),
+                permission_mode = COALESCE(excluded.permission_mode, sessions.permission_mode),
                 started_at = COALESCE(sessions.started_at, excluded.started_at),
                 updated_at = COALESCE(excluded.updated_at, sessions.updated_at)
             """,
@@ -161,6 +163,7 @@ class CanonicalStore:
                 session.cwd,
                 session.git_branch,
                 session.model,
+                session.permission_mode,
                 session.started_at,
                 session.updated_at,
             ),
@@ -197,8 +200,9 @@ class CanonicalStore:
             INSERT INTO tool_calls (
                 id, session_id, turn_id, seq, native_id, tool_name, category,
                 args_json, args_summary, status, error_text, output_text,
+                sandboxed, permission_decision, permission_reason,
                 started_at, ended_at, duration_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 turn_id = COALESCE(excluded.turn_id, tool_calls.turn_id),
                 native_id = COALESCE(excluded.native_id, tool_calls.native_id),
@@ -209,6 +213,9 @@ class CanonicalStore:
                 status = CASE WHEN excluded.status != 'unknown' THEN excluded.status ELSE tool_calls.status END,
                 error_text = COALESCE(excluded.error_text, tool_calls.error_text),
                 output_text = COALESCE(excluded.output_text, tool_calls.output_text),
+                sandboxed = COALESCE(excluded.sandboxed, tool_calls.sandboxed),
+                permission_decision = COALESCE(excluded.permission_decision, tool_calls.permission_decision),
+                permission_reason = COALESCE(excluded.permission_reason, tool_calls.permission_reason),
                 started_at = COALESCE(tool_calls.started_at, excluded.started_at),
                 ended_at = COALESCE(excluded.ended_at, tool_calls.ended_at),
                 duration_ms = COALESCE(excluded.duration_ms, tool_calls.duration_ms)
@@ -226,6 +233,9 @@ class CanonicalStore:
                 call.status,
                 call.error_text,
                 call.output_text,
+                (1 if call.sandboxed else 0) if call.sandboxed is not None else None,
+                call.permission_decision,
+                call.permission_reason,
                 call.started_at,
                 call.ended_at,
                 call.duration_ms,
@@ -240,6 +250,9 @@ class CanonicalStore:
         status: str,
         error_text: str | None = None,
         output_text: str | None = None,
+        sandboxed: bool | None = None,
+        permission_decision: str | None = None,
+        permission_reason: str | None = None,
         ended_at: str | None = None,
     ) -> ToolCallRecord | None:
         self.conn.execute(
@@ -248,10 +261,23 @@ class CanonicalStore:
             SET status = ?,
                 error_text = COALESCE(?, error_text),
                 output_text = COALESCE(?, output_text),
+                sandboxed = COALESCE(?, sandboxed),
+                permission_decision = COALESCE(?, permission_decision),
+                permission_reason = COALESCE(?, permission_reason),
                 ended_at = COALESCE(?, ended_at)
             WHERE session_id = ? AND native_id = ?
             """,
-            (status, error_text, output_text, ended_at, session_id, native_id),
+            (
+                status,
+                error_text,
+                output_text,
+                (1 if sandboxed else 0) if sandboxed is not None else None,
+                permission_decision,
+                permission_reason,
+                ended_at,
+                session_id,
+                native_id,
+            ),
         )
         return self.get_tool_call_by_native_id(session_id, native_id)
 
@@ -595,6 +621,7 @@ def _row_to_session(r: sqlite3.Row) -> SessionRecord:
         cwd=r["cwd"],
         git_branch=r["git_branch"],
         model=r["model"],
+        permission_mode=r["permission_mode"],
         started_at=r["started_at"],
         updated_at=r["updated_at"],
     )
@@ -627,6 +654,9 @@ def _row_to_tool_call(r: sqlite3.Row) -> ToolCallRecord:
         status=r["status"],
         error_text=r["error_text"],
         output_text=r["output_text"],
+        sandboxed=bool(r["sandboxed"]) if r["sandboxed"] is not None else None,
+        permission_decision=r["permission_decision"],
+        permission_reason=r["permission_reason"],
         started_at=r["started_at"],
         ended_at=r["ended_at"],
         duration_ms=r["duration_ms"],

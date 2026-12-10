@@ -167,6 +167,9 @@ class CodexTranslator:
         session_cwd: str | None = existing_session.cwd if existing_session else None
         session_branch: str | None = existing_session.git_branch if existing_session else None
         session_model: str | None = existing_session.model if existing_session else None
+        session_perm_mode: str | None = (
+            existing_session.permission_mode if existing_session else None
+        )
         parent_session_id: str | None = existing_session.parent_session_id if existing_session else None
         started_at: str | None = existing_session.started_at if existing_session else None
         updated_at: str | None = existing_session.updated_at if existing_session else None
@@ -200,6 +203,7 @@ class CodexTranslator:
                     cwd=session_cwd,
                     git_branch=session_branch,
                     model=session_model,
+                    permission_mode=session_perm_mode,
                     started_at=started_at,
                     updated_at=updated_at,
                 )
@@ -273,11 +277,16 @@ class CodexTranslator:
                         model = payload.get("model")
                         if isinstance(model, str) and model:
                             session_model = model
+                        ap = payload.get("approval_policy")
+                        if isinstance(ap, str) and ap:
+                            session_perm_mode = ap
+                        elif isinstance(ap, dict):
+                            session_perm_mode = json.dumps(ap, sort_keys=True)
+                            ignore_all("Codex structured approval_policy", ap)
                         ignore(
                             "Codex turn_context sandbox/permission configuration",
                             payload,
                             "active_permission_profile",
-                            "approval_policy",
                             "approvals_reviewer",
                             "comp_hash",
                             "cyber_access_program",
@@ -459,6 +468,19 @@ class CodexTranslator:
                             if tracker is not None and not is_known and not inner_name.startswith("mcp__"):
                                 tracker.record_unknown("tool_name", inner_name)
 
+                            sandboxed: bool | None = None
+                            perm_decision: str | None = None
+                            perm_reason: str | None = None
+                            if category == "shell":
+                                sp = str(args_dict.get("sandbox_permissions") or "").lower()
+                                if sp == "require_escalated":
+                                    sandboxed = False
+                                    perm_decision = "escalated"
+                                    just = args_dict.get("justification")
+                                    perm_reason = str(just) if isinstance(just, str) and just else None
+                                elif inner_name in ("exec_command", "exec"):
+                                    sandboxed = True
+
                             store.upsert_tool_call(
                                 ToolCallRecord(
                                     id=call_id,
@@ -471,6 +493,9 @@ class CodexTranslator:
                                     args_json=json.dumps(args_dict, ensure_ascii=False, sort_keys=True),
                                     args_summary=summarize_args(inner_name, category, args_dict),
                                     status="pending",
+                                    sandboxed=sandboxed,
+                                    permission_decision=perm_decision,
+                                    permission_reason=perm_reason,
                                     started_at=ts if isinstance(ts, str) else None,
                                 )
                             )
@@ -613,6 +638,7 @@ class CodexTranslator:
                     cwd=session_cwd,
                     git_branch=session_branch,
                     model=session_model,
+                    permission_mode=session_perm_mode,
                     started_at=started_at,
                     updated_at=updated_at,
                 )
@@ -688,6 +714,9 @@ def _parse_js_tool_arg(tool_name: str, arg_src: str) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if cmd is not None:
             out["cmd"] = cmd
+        sp = _extract_js_string_field(arg_src, "sandbox_permissions")
+        if sp is not None:
+            out["sandbox_permissions"] = sp
         just = _extract_js_string_field(arg_src, "justification")
         if just is not None:
             out["justification"] = just

@@ -226,6 +226,9 @@ class ClaudeTranslator:
         session_branch: str | None = existing_session.git_branch if existing_session else None
         session_model: str | None = existing_session.model if existing_session else None
         session_title: str | None = existing_session.title if existing_session else None
+        session_perm_mode: str | None = (
+            existing_session.permission_mode if existing_session else None
+        )
         started_at: str | None = existing_session.started_at if existing_session else None
         updated_at: str | None = existing_session.updated_at if existing_session else None
 
@@ -276,6 +279,7 @@ class ClaudeTranslator:
                     cwd=session_cwd,
                     git_branch=session_branch,
                     model=session_model,
+                    permission_mode=session_perm_mode,
                     started_at=started_at,
                     updated_at=updated_at,
                 )
@@ -306,6 +310,10 @@ class ClaudeTranslator:
                 if isinstance(branch, str) and branch:
                     session_branch = branch
 
+                pmode = rec.get("permissionMode")
+                if isinstance(pmode, str) and pmode:
+                    session_perm_mode = pmode
+
                 if rec_type == "ai-title":
                     ai_title = rec.get("aiTitle")
                     if isinstance(ai_title, str) and ai_title:
@@ -332,8 +340,6 @@ class ClaudeTranslator:
                     "isSidechain",
                     "agentId",
                     "promptId",
-                    "permissionMode",
-                    "permissionDecision",
                     "dataFlowOn",
                     "rowSource",
                     "toolLimits",
@@ -367,7 +373,6 @@ class ClaudeTranslator:
                     "requestedModel",
                     "toolInputStreamMs",
                     "wireToolInputs",
-                    "sandboxed",
                     "thinkingDisplay",
                     "thinkingDurationMs",
                     "staysIfReplyIsCut",
@@ -378,6 +383,9 @@ class ClaudeTranslator:
                     msg = rec.get("message")
                     tool_use_result = rec.get("toolUseResult")
                     rec_uuid = rec.get("uuid")
+                    raw_sandboxed = rec.get("sandboxed")
+                    sandboxed_val = raw_sandboxed if isinstance(raw_sandboxed, bool) else None
+                    perm_dec, perm_reason = _parse_claude_permission(rec.get("permissionDecision"))
 
                     if isinstance(msg, dict):
                         ignore("Redundant role field on user record", msg, "role")
@@ -412,6 +420,9 @@ class ClaudeTranslator:
                                     status=status,
                                     error_text=err_text,
                                     output_text=out_text,
+                                    sandboxed=sandboxed_val,
+                                    permission_decision=perm_dec,
+                                    permission_reason=perm_reason,
                                     ended_at=ts if isinstance(ts, str) else None,
                                 )
                                 if linked_agent_id and agent_links_out is not None:
@@ -447,7 +458,15 @@ class ClaudeTranslator:
 
                 elif rec_type == "assistant":
                     msg = rec.get("message")
-                    ignore("Assistant record uuid", rec, "uuid", "isApiErrorMessage", "error")
+                    ignore(
+                        "Assistant record envelope fields",
+                        rec,
+                        "uuid",
+                        "isApiErrorMessage",
+                        "error",
+                        "sandboxed",
+                        "permissionDecision",
+                    )
                     if not isinstance(msg, dict):
                         if tracker is not None:
                             tracker.collect(rec, "assistant")
@@ -604,6 +623,7 @@ class ClaudeTranslator:
                     cwd=session_cwd,
                     git_branch=session_branch,
                     model=session_model,
+                    permission_mode=session_perm_mode,
                     started_at=started_at,
                     updated_at=updated_at,
                 )
@@ -617,6 +637,29 @@ def _extract_tool_results(content: Any) -> list[dict[str, Any]]:
         return []
     results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"]
     return results
+
+
+def _parse_claude_permission(raw: Any) -> tuple[str | None, str | None]:
+    if raw is None:
+        return None, None
+    if isinstance(raw, str):
+        val = raw.strip().lower()
+        if not val:
+            return None, None
+        if "deny" in val or "reject" in val:
+            return "denied", None
+        if "escalat" in val or "bypass" in val:
+            return "escalated", None
+        if "allow" in val or "approve" in val:
+            return "allowed", None
+        return val, None
+    if isinstance(raw, dict):
+        dec = raw.get("decision") or raw.get("behavior") or raw.get("type")
+        reason = raw.get("reason") or raw.get("source")
+        ignore_all("Claude permissionDecision details", raw)
+        norm_dec, _ = _parse_claude_permission(str(dec) if dec else None)
+        return norm_dec, str(reason) if isinstance(reason, str) and reason else None
+    return None, None
 
 
 def _extract_text(content: Any) -> str:

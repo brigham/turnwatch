@@ -46,7 +46,7 @@ _IGNORED_TABLES: dict[str, str] = {
 }
 
 _V1_READ_COLUMNS: dict[str, tuple[str, ...]] = {
-    "session": ("id", "parent_id", "directory", "title", "agent", "model", "time_created", "time_updated"),
+    "session": ("id", "parent_id", "directory", "title", "agent", "model", "permission", "time_created", "time_updated"),
     "message": ("id", "session_id", "time_created", "time_updated", "data"),
     "part": ("id", "message_id", "session_id", "time_created", "time_updated", "data"),
 }
@@ -71,7 +71,6 @@ _V1_IGNORED_COLUMNS: dict[str, dict[str, str]] = {
         "tokens_cache_read": "Token usage aggregate",
         "tokens_cache_write": "Token usage aggregate",
         "revert": "UI revert checkpoint",
-        "permission": "Session permission overrides",
         "time_compacting": "Compaction timestamp",
         "time_archived": "Archive timestamp",
     },
@@ -253,18 +252,23 @@ class OpenCodeTranslator:
         *,
         include_outputs: bool = False,
     ) -> list[str]:
+        session_cols = {
+            r[1] for r in conn.execute("PRAGMA table_info(session)").fetchall()
+        }
+        perm_expr = "permission" if "permission" in session_cols else "NULL AS permission"
+        perm_expr_s = "s.permission" if "permission" in session_cols else "NULL AS permission"
         # Gather root session + any descendant subagent sessions via parent_id
         session_rows = conn.execute(
-            """
+            f"""
             WITH RECURSIVE tree AS (
-                SELECT id, parent_id, directory, title, agent, model, time_created, time_updated
+                SELECT id, parent_id, directory, title, agent, model, {perm_expr}, time_created, time_updated
                 FROM session WHERE id = ?
                 UNION ALL
-                SELECT s.id, s.parent_id, s.directory, s.title, s.agent, s.model, s.time_created, s.time_updated
+                SELECT s.id, s.parent_id, s.directory, s.title, s.agent, s.model, {perm_expr_s}, s.time_created, s.time_updated
                 FROM session s
                 JOIN tree t ON s.parent_id = t.id
             )
-            SELECT id, parent_id, directory, title, agent, model, time_created, time_updated
+            SELECT id, parent_id, directory, title, agent, model, permission, time_created, time_updated
             FROM tree
             ORDER BY COALESCE(time_created, 0) ASC
             """,
@@ -319,6 +323,7 @@ class OpenCodeTranslator:
 
                 session_cwd = str(row["directory"]) if row["directory"] else None
                 session_model = str(row["model"]) if row["model"] else None
+                session_perm = str(row["permission"]) if row["permission"] else None
                 agent_role = (
                     str(row["agent"])
                     if row["agent"]
@@ -338,6 +343,7 @@ class OpenCodeTranslator:
                         title=str(row["title"]) if row["title"] else None,
                         cwd=session_cwd,
                         model=session_model,
+                        permission_mode=session_perm,
                         started_at=_ms_to_iso(row["time_created"]),
                         updated_at=_ms_to_iso(row["time_updated"]),
                     )

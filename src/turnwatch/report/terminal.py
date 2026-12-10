@@ -21,6 +21,8 @@ def render_terminal(report: AuditReport) -> str:
         lines.append(f"Branch:  {sess.git_branch}")
     if sess.model:
         lines.append(f"Model:   {sess.model}")
+    if sess.permission_mode:
+        lines.append(f"Perms:   {sess.permission_mode}")
     if sess.updated_at or sess.started_at:
         lines.append(f"Updated: {sess.updated_at or sess.started_at}")
 
@@ -143,6 +145,10 @@ def _format_tool_call(ac: AuditedToolCall, *, indent: str) -> str:
             flags.append("FLAGGED-SEARCH")
         elif na.oob:
             flags.append("OOB-NET")
+    if c.permission_decision == "denied":
+        flags.append("DENIED")
+    elif c.permission_decision == "escalated" or c.sandboxed is False:
+        flags.append("ESCALATED")
     flag_str = f"  !! {','.join(dict.fromkeys(flags))}" if flags else ""
     return f"{indent}#{c.seq} {c.tool_name} ({c.category}){status}:{summary}{flag_str}"
 

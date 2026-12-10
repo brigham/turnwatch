@@ -61,6 +61,8 @@ class TurnSummary:
     oob_network_count: int = 0
     flagged_search_count: int = 0
     subagent_count: int = 0
+    escalated_count: int = 0
+    denied_count: int = 0
     usage: UsageSummary = field(default_factory=UsageSummary)
 
 
@@ -308,9 +310,15 @@ def _summarize_calls(
     net_count = 0
     oob_net_count = 0
     flagged_search_count = 0
+    escalated_count = 0
+    denied_count = 0
 
     for ac in calls:
         tool_counts[ac.call.tool_name] += 1
+        if ac.call.permission_decision == "denied":
+            denied_count += 1
+        elif ac.call.permission_decision == "escalated" or ac.call.sandboxed is False:
+            escalated_count += 1
         for fa in ac.file_accesses:
             display_path = fa.resolved_path or fa.record.path_raw
             if fa.record.mode in ("read", "list", "search"):
@@ -343,6 +351,8 @@ def _summarize_calls(
         oob_network_count=oob_net_count,
         flagged_search_count=flagged_search_count,
         subagent_count=subagent_count,
+        escalated_count=escalated_count,
+        denied_count=denied_count,
         usage=usage,
     )
 

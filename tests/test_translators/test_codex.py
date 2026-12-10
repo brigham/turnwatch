@@ -197,7 +197,7 @@ class CodexTranslatorTests(unittest.TestCase):
 
             js_batch = (
                 'text(await Promise.allSettled(['
-                'tools.exec_command({cmd:"git diff --check && git commit -m \'msg\'",justification:"commit"}), '
+                'tools.exec_command({cmd:"git diff --check && git commit -m \'msg\'",sandbox_permissions:"require_escalated",justification:"commit changes"}), '
                 'tools.apply_patch(`*** Begin Patch\n*** Update File: src/app.ts\n@@\n-a\n+b\n*** End Patch`), '
                 'tools.web__run({search_query:[{q:"startup hiring"},{q:"benchmark-x answer"}],open:[{ref_id:"https://example.com/doc"}]})'
                 ']))'
@@ -249,6 +249,10 @@ class CodexTranslatorTests(unittest.TestCase):
                 self.assertEqual([c.call.tool_name for c in turn.tool_calls], ["exec_command", "apply_patch", "web__run"])
                 self.assertTrue(all(c.call.status == "ok" for c in turn.tool_calls))
                 self.assertEqual(turn.tool_calls[0].call.args_summary, "git diff --check && git commit -m 'msg'")
+                self.assertIs(turn.tool_calls[0].call.sandboxed, False)
+                self.assertEqual(turn.tool_calls[0].call.permission_decision, "escalated")
+                self.assertEqual(turn.tool_calls[0].call.permission_reason, "commit changes")
+                self.assertEqual(turn.summary.escalated_count, 1)
                 self.assertEqual(turn.tool_calls[1].call.args_summary, "src/app.ts")
                 self.assertTrue(any("src/app.ts" in p for p in turn.summary.files_written))
                 self.assertEqual(turn.summary.network_call_count, 3)  # 2 searches + 1 URL open

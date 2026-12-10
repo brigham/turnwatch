@@ -406,7 +406,10 @@ class GeminiTranslator:
                             raw_args = tc.get("args")
                             args_dict = dict(raw_args) if isinstance(raw_args, dict) else {}
                             ignore_all("Tool args preserved losslessly in args_json", raw_args)
-                            tc_status = _map_gemini_status(tc.get("status"))
+                            raw_tc_status = str(tc.get("status") or "").lower()
+                            tc_status = _map_gemini_status(raw_tc_status)
+                            perm_dec = "denied" if raw_tc_status in ("cancelled", "canceled") else None
+                            perm_reason = "cancelled" if perm_dec else None
                             tc_ts = tc.get("timestamp") or ts
                             out_text = (
                                 cap_output(tc.get("resultDisplay") or tc.get("result"))
@@ -443,6 +446,8 @@ class GeminiTranslator:
                                     args_summary=summarize_args(t_name, category, args_dict),
                                     status=tc_status,
                                     output_text=out_text,
+                                    permission_decision=perm_dec,
+                                    permission_reason=perm_reason,
                                     started_at=tc_ts if isinstance(tc_ts, str) else None,
                                     ended_at=tc_ts if isinstance(tc_ts, str) else None,
                                 )

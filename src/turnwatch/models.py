@@ -50,6 +50,7 @@ class SessionRecord:
     cwd: str | None = None
     git_branch: str | None = None
     model: str | None = None
+    permission_mode: str | None = None
     started_at: str | None = None
     updated_at: str | None = None
 
@@ -80,6 +81,9 @@ class ToolCallRecord:
     status: ToolStatus = "unknown"
     error_text: str | None = None
     output_text: str | None = None
+    sandboxed: bool | None = None
+    permission_decision: str | None = None
+    permission_reason: str | None = None
     started_at: str | None = None
     ended_at: str | None = None
     duration_ms: int | None = None
