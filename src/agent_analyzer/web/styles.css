@@ -761,3 +761,34 @@ html, body {
   color: var(--text-muted);
   background: var(--bg-subtle);
 }
+
+/* Interleaved assistant messages & final response */
+.msg-row td {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.msg-row .col-tool {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+.final-response {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--border);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.5;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.final-response-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}

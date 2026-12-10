@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from agent_analyzer.models import (
+    AssistantMessageRecord,
     SessionRecord,
     SourceCandidate,
     SourceRecord,
@@ -164,6 +165,7 @@ class AntigravityTranslator:
         session_id = f"{self.name}:{native_session_id}"
 
         turn_index, tool_seq = store.get_session_counters(session_id)
+        msg_seq = store.get_assistant_message_seq(session_id)
         current_turn_id: str | None = (
             f"{session_id}:turn:{turn_index}" if turn_index > 0 else None
         )
@@ -254,15 +256,30 @@ class AntigravityTranslator:
                     model = rec.get("model")
                     if isinstance(model, str) and model:
                         session_model = model
+                    resp_text = _extract_text(rec.get("content"))
                     ignore(
-                        "Antigravity planner telemetry & narrative text",
+                        "Antigravity planner telemetry & thinking",
                         rec,
-                        "content",
                         "thinking",
                         "input_tokens",
                         "output_tokens",
                         "cache_read_tokens",
                     )
+
+                    if resp_text.strip():
+                        msg_seq += 1
+                        store.upsert_assistant_message(
+                            AssistantMessageRecord(
+                                id=f"{session_id}:msg:{msg_seq}",
+                                session_id=session_id,
+                                turn_id=current_turn_id,
+                                seq=msg_seq,
+                                after_tool_seq=tool_seq,
+                                native_id=str(step_index) if step_index is not None else None,
+                                text=resp_text.strip(),
+                                created_at=ts if isinstance(ts, str) else None,
+                            )
+                        )
 
                     tool_calls = rec.get("tool_calls")
                     if isinstance(tool_calls, list):

@@ -111,6 +111,19 @@ class NetworkAccessRecord:
 
 
 @dataclass(slots=True)
+class AssistantMessageRecord:
+    id: str
+    session_id: str
+    turn_id: str | None
+    seq: int
+    after_tool_seq: int
+    text: str
+    native_id: str | None = None
+    phase: str | None = None
+    created_at: str | None = None
+
+
+@dataclass(slots=True)
 class SourceCandidate:
     harness: str
     uri: str

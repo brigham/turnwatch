@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_analyzer.models import (
+    AssistantMessageRecord,
     SessionRecord,
     SourceCandidate,
     SourceRecord,
@@ -206,6 +207,7 @@ class ClaudeTranslator:
 
         # Resume turn & tool_call counters if incrementally appending
         turn_index, tool_seq = store.get_session_counters(session_id)
+        msg_seq = store.get_assistant_message_seq(session_id)
         current_turn_id: str | None = (
             f"{session_id}:turn:{turn_index}" if turn_index > 0 else None
         )
@@ -465,8 +467,26 @@ class ClaudeTranslator:
                             if not isinstance(block, dict):
                                 continue
                             btype = block.get("type")
+                            if btype == "text":
+                                txt = block.get("text")
+                                if isinstance(txt, str) and txt.strip():
+                                    msg_seq += 1
+                                    store.upsert_assistant_message(
+                                        AssistantMessageRecord(
+                                            id=f"{session_id}:msg:{msg_seq}",
+                                            session_id=session_id,
+                                            turn_id=current_turn_id,
+                                            seq=msg_seq,
+                                            after_tool_seq=tool_seq,
+                                            native_id=str(msg.get("id")) if msg.get("id") else None,
+                                            text=txt.strip(),
+                                            created_at=ts if isinstance(ts, str) else None,
+                                        )
+                                    )
+                                ignore("Claude text block metadata", block, "citations")
+                                continue
                             if btype != "tool_use":
-                                ignore_all("Non-tool assistant content block (text/thinking)", block)
+                                ignore_all("Non-tool assistant content block (thinking/etc.)", block)
                                 continue
 
                             t_name = str(block.get("name") or "")

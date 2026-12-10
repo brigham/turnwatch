@@ -79,6 +79,17 @@ def _serialize_turn(audited: AuditedTurn) -> dict[str, Any]:
             "subagent_count": sm.subagent_count,
         },
         "tool_calls": [_serialize_tool_call(c) for c in audited.tool_calls],
+        "assistant_messages": [
+            {
+                "id": m.id,
+                "seq": m.seq,
+                "after_tool_seq": m.after_tool_seq,
+                "phase": m.phase,
+                "text": m.text,
+                "created_at": m.created_at,
+            }
+            for m in audited.assistant_messages
+        ],
     }
 
 

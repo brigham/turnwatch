@@ -51,12 +51,13 @@ class ClaudeTranslatorTests(unittest.TestCase):
                 "message": {
                     "model": "claude-sonnet-4-5",
                     "content": [
+                        {"type": "text", "text": "Let me inspect app.py first."},
                         {
                             "type": "tool_use",
                             "id": "tu_1",
                             "name": "Read",
                             "input": {"file_path": str(repo / "app.py")},
-                        }
+                        },
                     ],
                 },
             },
@@ -68,6 +69,15 @@ class ClaudeTranslatorTests(unittest.TestCase):
                 "message": {
                     "role": "user",
                     "content": [{"type": "tool_result", "tool_use_id": "tu_1", "content": "ok"}],
+                },
+            },
+            {
+                "type": "assistant",
+                "uuid": "a1_final",
+                "timestamp": "2026-12-09T10:00:02Z",
+                "message": {
+                    "model": "claude-sonnet-4-5",
+                    "content": [{"type": "text", "text": "Done inspecting app.py."}],
                 },
             },
             # isMeta user record MUST NOT start a new human turn
@@ -181,6 +191,12 @@ class ClaudeTranslatorTests(unittest.TestCase):
                 # Verify exactly 2 human turns (tool_result and isMeta ignored)
                 turns = store.get_turns("claude:sess-1")
                 self.assertEqual(len(turns), 2)
+
+                # Verify Turn 1 captured both interleaved assistant messages with exact after_tool_seq
+                t1_report = audit_session(store, "claude:sess-1", AuditPolicy(), turn_index=1)
+                t1_msgs = t1_report.sessions[0].turns[0].assistant_messages
+                self.assertEqual([m.text for m in t1_msgs], ["Let me inspect app.py first.", "Done inspecting app.py."])
+                self.assertEqual([m.after_tool_seq for m in t1_msgs], [0, 1])
 
                 # Audit --last with roll-up and cheating pattern
                 policy = AuditPolicy(flagged_search_patterns=("benchmark-x",), rollup_subagents=True)

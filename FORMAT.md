@@ -109,6 +109,20 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     UNIQUE (session_id, seq)
 );
 
+-- Agent text responses interleaved with tool calls within a turn
+CREATE TABLE IF NOT EXISTS assistant_messages (
+    id             TEXT PRIMARY KEY,            -- "{session_id}:msg:{seq}"
+    session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    turn_id        TEXT REFERENCES turns(id) ON DELETE CASCADE,
+    seq            INTEGER NOT NULL,            -- 1-based monotonic assistant message counter per session
+    after_tool_seq INTEGER NOT NULL DEFAULT 0,  -- session tool_seq at emission time (for exact interleaving)
+    native_id      TEXT,                        -- harness message ID if available
+    phase          TEXT,                        -- optional: e.g. 'commentary' | 'final_answer'
+    text           TEXT NOT NULL,
+    created_at     TEXT,
+    UNIQUE (session_id, seq)
+);
+
 -- Normalized file/directory accesses extracted from file tools & patches
 -- (MVP: shell tool calls are NOT parsed into this table)
 CREATE TABLE IF NOT EXISTS file_accesses (
@@ -184,6 +198,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS network_accesses_fts USING fts5(
     url,
     domain,
     content='network_accesses',
+    content_rowid='rowid'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS assistant_messages_fts USING fts5(
+    text,
+    content='assistant_messages',
     content_rowid='rowid'
 );
 ```

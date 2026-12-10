@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from agent_analyzer.models import (
+    AssistantMessageRecord,
     FileAccessRecord,
     NetworkAccessRecord,
     SessionRecord,
@@ -301,6 +302,33 @@ class CanonicalStore:
             ),
         )
 
+    def upsert_assistant_message(self, msg: AssistantMessageRecord) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO assistant_messages (
+                id, session_id, turn_id, seq, after_tool_seq, native_id, phase, text, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                turn_id = COALESCE(excluded.turn_id, assistant_messages.turn_id),
+                after_tool_seq = excluded.after_tool_seq,
+                native_id = COALESCE(excluded.native_id, assistant_messages.native_id),
+                phase = COALESCE(excluded.phase, assistant_messages.phase),
+                text = excluded.text,
+                created_at = COALESCE(assistant_messages.created_at, excluded.created_at)
+            """,
+            (
+                msg.id,
+                msg.session_id,
+                msg.turn_id,
+                msg.seq,
+                msg.after_tool_seq,
+                msg.native_id,
+                msg.phase,
+                msg.text,
+                msg.created_at,
+            ),
+        )
+
     # --- Queries ---
 
     def get_session(self, session_id: str) -> SessionRecord | None:
@@ -368,6 +396,13 @@ class CanonicalStore:
         ).fetchone()
         return int(turn_row[0]), int(call_row[0])
 
+    def get_assistant_message_seq(self, session_id: str) -> int:
+        row = self.conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM assistant_messages WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        return int(row[0])
+
     def get_tool_call_by_native_id(
         self, session_id: str, native_id: str
     ) -> ToolCallRecord | None:
@@ -432,6 +467,16 @@ class CanonicalStore:
             list(call_ids),
         ).fetchall()
         return [_row_to_network_access(r) for r in rows]
+
+    def get_assistant_messages_for_turns(self, turn_ids: Sequence[str]) -> list[AssistantMessageRecord]:
+        if not turn_ids:
+            return []
+        placeholders = ",".join("?" for _ in turn_ids)
+        rows = self.conn.execute(
+            f"SELECT * FROM assistant_messages WHERE turn_id IN ({placeholders}) ORDER BY session_id, after_tool_seq, seq",
+            list(turn_ids),
+        ).fetchall()
+        return [_row_to_assistant_message(r) for r in rows]
 
     # --- FTS5 Search ---
 
@@ -551,4 +596,18 @@ def _row_to_network_access(r: sqlite3.Row) -> NetworkAccessRecord:
         domain=r["domain"],
         query=r["query"],
         confidence=r["confidence"],
+    )
+
+
+def _row_to_assistant_message(r: sqlite3.Row) -> AssistantMessageRecord:
+    return AssistantMessageRecord(
+        id=r["id"],
+        session_id=r["session_id"],
+        turn_id=r["turn_id"],
+        seq=r["seq"],
+        after_tool_seq=r["after_tool_seq"],
+        native_id=r["native_id"],
+        phase=r["phase"],
+        text=r["text"],
+        created_at=r["created_at"],
     )

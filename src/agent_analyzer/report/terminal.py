@@ -91,6 +91,11 @@ def _render_turn(
             for ac in sub_calls:
                 lines.append(_format_tool_call(ac, indent="    "))
 
+    if turn.assistant_messages:
+        final_msg = turn.assistant_messages[-1]
+        extra = f" (+{len(turn.assistant_messages) - 1} earlier)" if len(turn.assistant_messages) > 1 else ""
+        lines.append(f"Response{extra}: {_one_line(final_msg.text, 160)}")
+
     return lines
 
 

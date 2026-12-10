@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from agent_analyzer.models import SessionRecord, ToolCallRecord, TurnRecord
+from agent_analyzer.models import AssistantMessageRecord, SessionRecord, ToolCallRecord, TurnRecord
 from agent_analyzer.policy.evaluator import (
     AuditPolicy,
     EvaluatedFileAccess,
@@ -42,6 +42,7 @@ class TurnSummary:
 class AuditedTurn:
     turn: TurnRecord
     tool_calls: list[AuditedToolCall] = field(default_factory=list)
+    assistant_messages: list[AssistantMessageRecord] = field(default_factory=list)
     subagent_session_ids: list[str] = field(default_factory=list)
     summary: TurnSummary = field(default_factory=TurnSummary)
 
@@ -125,6 +126,11 @@ def audit_session(
     call_ids = [c.id for c in all_calls]
     file_accesses = store.get_file_accesses_for_calls(call_ids)
     net_accesses = store.get_network_accesses_for_calls(call_ids)
+    asst_messages = store.get_assistant_messages_for_turns(all_turn_ids)
+    msgs_by_turn: dict[str, list[AssistantMessageRecord]] = defaultdict(list)
+    for am in asst_messages:
+        if am.turn_id:
+            msgs_by_turn[am.turn_id].append(am)
 
     files_by_call: dict[str, list[EvaluatedFileAccess]] = defaultdict(list)
     for fa in file_accesses:
@@ -170,6 +176,7 @@ def audit_session(
                 AuditedTurn(
                     turn=turn,
                     tool_calls=t_calls,
+                    assistant_messages=msgs_by_turn.get(turn.id, []),
                     subagent_session_ids=[],
                     summary=_summarize_calls(t_calls, subagent_count=0),
                 )
@@ -214,6 +221,7 @@ def audit_session(
             AuditedTurn(
                 turn=turn,
                 tool_calls=t_calls,
+                assistant_messages=msgs_by_turn.get(turn.id, []),
                 subagent_session_ids=desc_ids,
                 summary=_summarize_calls(rollup_calls, subagent_count=len(desc_ids)),
             )

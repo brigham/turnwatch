@@ -333,9 +333,10 @@ function renderReport() {
   }
 
   const callLookup = new Map();
+  const msgLookup = new Map();
 
   for (const turn of primary.turns) {
-    parts.push(renderTurnHtml(turn, byId, root, callLookup));
+    parts.push(renderTurnHtml(turn, byId, root, callLookup, msgLookup));
   }
 
   els.canvas.innerHTML = parts.join("");
@@ -349,12 +350,20 @@ function renderReport() {
     });
   });
 
+  els.canvas.querySelectorAll("tr[data-msg-id]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const id = row.dataset.msgId;
+      const msg = msgLookup.get(id);
+      if (msg) openMessageInspector(msg);
+    });
+  });
+
   if (state.selectedCallId && callLookup.has(state.selectedCallId)) {
     openInspector(callLookup.get(state.selectedCallId));
   }
 }
 
-function renderTurnHtml(turn, byId, root, callLookup) {
+function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
   const s = turn.summary || {};
   const counts = [];
   counts.push(`${s.tool_call_count || 0} calls`);
@@ -376,6 +385,8 @@ function renderTurnHtml(turn, byId, root, callLookup) {
     }
   }
   for (const c of allCalls) callLookup.set(c.id, c);
+  const turnMsgs = turn.assistant_messages || [];
+  for (const m of turnMsgs) msgLookup.set(m.id, m);
 
   // Build exceptional flags (only shown when non-empty)
   const flags = [];
@@ -457,14 +468,46 @@ function renderTurnHtml(turn, byId, root, callLookup) {
     html.push(`</div></div>`);
   }
 
-  // Tool calls table
+  // Tool calls + interleaved commentary messages
   const mainCalls = filterCalls(turn.tool_calls || []);
+  const maxMainSeq = (turn.tool_calls || []).reduce((mx, c) => Math.max(mx, c.seq || 0), 0);
+
+  // Separate final response (last assistant message after all tool calls) from intermediate commentary
+  let finalMsg = null;
+  let inlineMsgs = [];
+  if (turnMsgs.length > 0) {
+    const last = turnMsgs[turnMsgs.length - 1];
+    if (last.after_tool_seq >= maxMainSeq && last.phase !== "commentary") {
+      finalMsg = last;
+      inlineMsgs = turnMsgs.slice(0, -1);
+    } else {
+      inlineMsgs = turnMsgs;
+    }
+  }
+  if (state.textFilter) {
+    inlineMsgs = inlineMsgs.filter((m) => (m.text || "").toLowerCase().includes(state.textFilter));
+  }
+
+  // Merge mainCalls and inlineMsgs chronologically using after_tool_seq
+  const timelineItems = [];
+  for (const c of mainCalls) {
+    timelineItems.push({ kind: "call", sortToolSeq: c.seq, sortSub: 1, seq: c.seq, item: c });
+  }
+  for (const m of inlineMsgs) {
+    timelineItems.push({ kind: "msg", sortToolSeq: m.after_tool_seq, sortSub: 2, seq: m.seq, item: m });
+  }
+  timelineItems.sort((a, b) =>
+    a.sortToolSeq !== b.sortToolSeq
+      ? a.sortToolSeq - b.sortToolSeq
+      : (a.sortSub !== b.sortSub ? a.sortSub - b.sortSub : a.seq - b.seq)
+  );
+
   const subGroups = subSessions.map((sub) => ({
     sub,
     calls: filterCalls((sub.turns || []).flatMap((st) => st.tool_calls || [])),
   })).filter((g) => g.calls.length > 0);
 
-  if (mainCalls.length > 0 || subGroups.length > 0) {
+  if (timelineItems.length > 0 || subGroups.length > 0) {
     html.push(`
       <table class="calls-table">
         <thead>
@@ -477,8 +520,21 @@ function renderTurnHtml(turn, byId, root, callLookup) {
         </thead>
         <tbody>
     `);
-    for (const c of mainCalls) {
-      html.push(renderCallRow(c, false, root));
+    for (const entry of timelineItems) {
+      if (entry.kind === "call") {
+        html.push(renderCallRow(entry.item, false, root));
+      } else {
+        const m = entry.item;
+        const label = m.phase || "agent";
+        html.push(`
+          <tr class="msg-row" data-msg-id="${esc(m.id)}">
+            <td class="col-seq mono"></td>
+            <td class="col-tool">${esc(label)}</td>
+            <td title="${esc(m.text)}">${esc(oneLine(m.text))}</td>
+            <td class="col-status"></td>
+          </tr>
+        `);
+      }
     }
     for (const { sub, calls } of subGroups) {
       html.push(`
@@ -491,6 +547,15 @@ function renderTurnHtml(turn, byId, root, callLookup) {
       }
     }
     html.push(`</tbody></table>`);
+  }
+
+  if (finalMsg && (!state.textFilter || (finalMsg.text || "").toLowerCase().includes(state.textFilter))) {
+    html.push(`
+      <div class="final-response">
+        <div class="final-response-label">Response</div>
+        <div>${esc(finalMsg.text)}</div>
+      </div>
+    `);
   }
 
   html.push(`</section>`);
@@ -563,6 +628,27 @@ function openInspector(call) {
   parts.push(`<div class="inspector-section"><div class="section-label">Arguments</div>`);
   parts.push(`<pre class="code-block">${esc(JSON.stringify(call.args || {}, null, 2))}</pre></div>`);
 
+  els.inspectorBody.innerHTML = parts.join("");
+}
+
+function openMessageInspector(msg) {
+  state.selectedCallId = null;
+  state.selectedFilePath = null;
+  els.inspector.classList.remove("hidden");
+  els.inspectorTitle.textContent = msg.phase ? `Agent (${msg.phase})` : "Agent message";
+  els.canvas.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
+  const row = els.canvas.querySelector(`tr[data-msg-id="${CSS.escape(msg.id)}"]`);
+  if (row) row.classList.add("selected");
+
+  const parts = [];
+  parts.push(`<div class="kv-grid">`);
+  parts.push(`<span class="kv-key">Message</span><span class="kv-val mono">#${msg.seq}</span>`);
+  parts.push(`<span class="kv-key">After tool</span><span class="kv-val mono">#${msg.after_tool_seq}</span>`);
+  if (msg.phase) parts.push(`<span class="kv-key">Phase</span><span class="kv-val mono">${esc(msg.phase)}</span>`);
+  if (msg.created_at) parts.push(`<span class="kv-key">Time</span><span class="kv-val mono">${esc(msg.created_at)}</span>`);
+  parts.push(`</div>`);
+  parts.push(`<div class="inspector-section"><div class="section-label">Text</div>`);
+  parts.push(`<pre class="code-block">${esc(msg.text || "")}</pre></div>`);
   els.inspectorBody.innerHTML = parts.join("");
 }
 

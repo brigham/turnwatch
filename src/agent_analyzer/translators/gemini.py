@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_analyzer.models import (
+    AssistantMessageRecord,
     SessionRecord,
     SourceCandidate,
     SourceRecord,
@@ -279,6 +280,7 @@ class GeminiTranslator:
         session_model: str | None = None
         turn_index = 0
         tool_seq = 0
+        msg_seq = 0
         current_turn_id: str | None = None
 
         with store.transaction():
@@ -341,14 +343,29 @@ class GeminiTranslator:
                     model = msg.get("model")
                     if isinstance(model, str) and model:
                         session_model = model
+                    resp_text = _extract_gemini_text(msg.get("content"))
+                    msg_native_id = msg.get("id")
                     ignore(
-                        "Gemini assistant narrative & telemetry fields",
+                        "Gemini assistant telemetry fields",
                         msg,
-                        "id",
-                        "content",
                         "thoughts",
                         "tokens",
                     )
+
+                    if resp_text.strip():
+                        msg_seq += 1
+                        store.upsert_assistant_message(
+                            AssistantMessageRecord(
+                                id=f"{session_id}:msg:{msg_seq}",
+                                session_id=session_id,
+                                turn_id=current_turn_id,
+                                seq=msg_seq,
+                                after_tool_seq=tool_seq,
+                                native_id=str(msg_native_id) if msg_native_id else None,
+                                text=resp_text.strip(),
+                                created_at=ts if isinstance(ts, str) else None,
+                            )
+                        )
 
                     tool_calls = msg.get("toolCalls")
                     if isinstance(tool_calls, list):

@@ -98,6 +98,19 @@ CREATE TABLE IF NOT EXISTS network_accesses (
     confidence    TEXT NOT NULL DEFAULT 'exact' CHECK (confidence IN ('exact', 'inferred'))
 );
 
+CREATE TABLE IF NOT EXISTS assistant_messages (
+    id             TEXT PRIMARY KEY,
+    session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    turn_id        TEXT REFERENCES turns(id) ON DELETE CASCADE,
+    seq            INTEGER NOT NULL,
+    after_tool_seq INTEGER NOT NULL DEFAULT 0,
+    native_id      TEXT,
+    phase          TEXT,
+    text           TEXT NOT NULL,
+    created_at     TEXT,
+    UNIQUE (session_id, seq)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_updated     ON sessions(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_root        ON sessions(root_session_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_parent_turn ON sessions(parent_turn_id);
@@ -117,6 +130,9 @@ CREATE INDEX IF NOT EXISTS idx_file_accesses_mode   ON file_accesses(mode);
 CREATE INDEX IF NOT EXISTS idx_net_accesses_turn    ON network_accesses(turn_id);
 CREATE INDEX IF NOT EXISTS idx_net_accesses_domain  ON network_accesses(domain);
 CREATE INDEX IF NOT EXISTS idx_net_accesses_kind    ON network_accesses(kind);
+
+CREATE INDEX IF NOT EXISTS idx_asst_msgs_turn       ON assistant_messages(turn_id, after_tool_seq, seq);
+CREATE INDEX IF NOT EXISTS idx_asst_msgs_session    ON assistant_messages(session_id, seq);
 """
 
 FTS_DDL = """
@@ -181,5 +197,22 @@ CREATE TRIGGER IF NOT EXISTS network_accesses_fts_au AFTER UPDATE ON network_acc
     VALUES ('delete', old.rowid, COALESCE(old.query, ''), COALESCE(old.url, ''), COALESCE(old.domain, ''));
     INSERT INTO network_accesses_fts(rowid, query, url, domain)
     VALUES (new.rowid, COALESCE(new.query, ''), COALESCE(new.url, ''), COALESCE(new.domain, ''));
+END;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS assistant_messages_fts USING fts5(
+    text,
+    content='assistant_messages',
+    content_rowid='rowid'
+);
+
+CREATE TRIGGER IF NOT EXISTS assistant_messages_fts_ai AFTER INSERT ON assistant_messages BEGIN
+    INSERT INTO assistant_messages_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS assistant_messages_fts_ad AFTER DELETE ON assistant_messages BEGIN
+    INSERT INTO assistant_messages_fts(assistant_messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+END;
+CREATE TRIGGER IF NOT EXISTS assistant_messages_fts_au AFTER UPDATE ON assistant_messages BEGIN
+    INSERT INTO assistant_messages_fts(assistant_messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+    INSERT INTO assistant_messages_fts(rowid, text) VALUES (new.rowid, new.text);
 END;
 """

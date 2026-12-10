@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from agent_analyzer.models import (
+    AssistantMessageRecord,
     SessionRecord,
     SourceCandidate,
     SourceRecord,
@@ -151,6 +152,7 @@ class CodexTranslator:
         session_id = f"{self.name}:{native_session_id}"
 
         turn_index, tool_seq = store.get_session_counters(session_id)
+        msg_seq = store.get_assistant_message_seq(session_id)
         current_turn_id: str | None = (
             f"{session_id}:turn:{turn_index}" if turn_index > 0 else None
         )
@@ -367,8 +369,26 @@ class CodexTranslator:
                                         ended_at=ts if isinstance(ts, str) else None,
                                     )
                                 )
+                        elif role == "assistant":
+                            text = _extract_codex_text(content)
+                            phase = payload.get("phase")
+                            if text.strip():
+                                msg_seq += 1
+                                store.upsert_assistant_message(
+                                    AssistantMessageRecord(
+                                        id=f"{session_id}:msg:{msg_seq}",
+                                        session_id=session_id,
+                                        turn_id=current_turn_id,
+                                        seq=msg_seq,
+                                        after_tool_seq=tool_seq,
+                                        native_id=str(payload.get("id")) if payload.get("id") else None,
+                                        phase=str(phase) if isinstance(phase, str) and phase else None,
+                                        text=text.strip(),
+                                        created_at=ts if isinstance(ts, str) else None,
+                                    )
+                                )
                         else:
-                            ignore_all("Non-user response_item message content", content)
+                            ignore_all("Non-user/non-assistant response_item message content", content)
 
                     elif ptype in ("function_call", "custom_tool_call"):
                         t_name = str(payload.get("name") or "")
@@ -778,7 +798,7 @@ def _extract_codex_text(content: Any) -> str:
                 txt = item.get("text")
                 if isinstance(txt, str):
                     parts.append(txt)
-                ignore("Codex message content block type", item, "type")
+                ignore("Codex message content block metadata", item, "type", "annotations", "logprobs")
         return "\n".join(parts)
     return ""
 

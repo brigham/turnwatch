@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from agent_analyzer.models import (
+    AssistantMessageRecord,
     SessionRecord,
     SourceCandidate,
     SourceRecord,
@@ -362,6 +363,7 @@ class OpenCodeTranslator:
 
                 turn_index = 0
                 tool_seq = 0
+                msg_seq = 0
                 current_turn_id: str | None = None
                 turn_times: list[tuple[str, int]] = []
 
@@ -548,7 +550,25 @@ class OpenCodeTranslator:
                                 for na in nets:
                                     store.upsert_network_access(na)
 
-                            elif ptype in ("text", "compaction") or ptype in _IGNORED_PART_TYPES:
+                            elif ptype == "text":
+                                txt = pdata.get("text")
+                                if isinstance(txt, str) and txt.strip() and not pdata.get("synthetic"):
+                                    msg_seq += 1
+                                    store.upsert_assistant_message(
+                                        AssistantMessageRecord(
+                                            id=f"{session_id}:msg:{msg_seq}",
+                                            session_id=session_id,
+                                            turn_id=current_turn_id,
+                                            seq=msg_seq,
+                                            after_tool_seq=tool_seq,
+                                            native_id=str(pr["id"]),
+                                            text=txt.strip(),
+                                            created_at=_ms_to_iso(pr["time_created"]),
+                                        )
+                                    )
+                                ignore("OpenCode assistant text part metadata", pdata, "time", "synthetic", "ignored", "metadata")
+
+                            elif ptype == "compaction" or ptype in _IGNORED_PART_TYPES:
                                 ignore_all("Non-tool assistant part", pdata)
                             else:
                                 if tracker is not None and isinstance(ptype, str):
