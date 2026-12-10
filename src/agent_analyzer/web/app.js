@@ -3,6 +3,8 @@ const state = {
   selectedSessionId: null,
   followLatest: true,
   harnessFilter: "",
+  activeView: "timeline",
+  fileModeFilter: "all",
   lastOnly: true,
   rollup: true,
   textFilter: "",
@@ -14,6 +16,7 @@ const state = {
   flagSearches: [],
   report: null,
   selectedCallId: null,
+  selectedFilePath: null,
   sseConnected: true,
 };
 
@@ -25,6 +28,8 @@ const els = {
   sessionList: document.getElementById("session-list"),
   sessionHeading: document.getElementById("session-heading"),
   statePill: document.getElementById("state-pill"),
+  viewTimeline: document.getElementById("view-timeline"),
+  viewFiles: document.getElementById("view-files"),
   scopeLast: document.getElementById("scope-last"),
   scopeAll: document.getElementById("scope-all"),
   rollupToggle: document.getElementById("rollup-toggle"),
@@ -89,6 +94,16 @@ function bindEvents() {
       }
     }
   });
+
+  for (const btn of [els.viewTimeline, els.viewFiles]) {
+    btn.addEventListener("click", () => {
+      state.activeView = btn.dataset.view;
+      els.viewTimeline.classList.toggle("active", state.activeView === "timeline");
+      els.viewFiles.classList.toggle("active", state.activeView === "files");
+      closeInspector();
+      renderReport();
+    });
+  }
 
   for (const btn of [els.scopeLast, els.scopeAll]) {
     btn.addEventListener("click", async () => {
@@ -309,6 +324,11 @@ function renderReport() {
   if (!primary.turns || primary.turns.length === 0) {
     parts.push(`<div class="empty-state">No human turns recorded in this session.</div>`);
     els.canvas.innerHTML = parts.join("");
+    return;
+  }
+
+  if (state.activeView === "files") {
+    renderFilesView(parts, primary, byId, root);
     return;
   }
 
@@ -548,8 +568,331 @@ function openInspector(call) {
 
 function closeInspector() {
   state.selectedCallId = null;
+  state.selectedFilePath = null;
   els.inspector.classList.add("hidden");
   els.canvas.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
+}
+
+const WRITE_MODES = new Set(["write", "create", "delete", "rename"]);
+
+function renderFilesView(headerParts, primary, byId, root) {
+  const byPath = new Map();
+
+  for (const turn of primary.turns) {
+    const groups = [{ label: null, calls: turn.tool_calls || [] }];
+    if (state.rollup) {
+      for (const subId of turn.subagent_session_ids || []) {
+        const sub = byId.get(subId);
+        if (!sub) continue;
+        const subCalls = (sub.turns || []).flatMap((st) => st.tool_calls || []);
+        groups.push({ label: sub.native_id, calls: subCalls });
+      }
+    }
+
+    for (const { label: subLabel, calls } of groups) {
+      for (const call of calls) {
+        for (const fa of call.file_accesses || []) {
+          const key = fa.path_resolved || fa.path_raw;
+          if (!key) continue;
+          let entry = byPath.get(key);
+          if (!entry) {
+            entry = {
+              path: key,
+              oob: false,
+              oobReason: null,
+              modeCounts: new Map(),
+              tools: new Set(),
+              turns: new Set(),
+              touches: [],
+              modified: false,
+            };
+            byPath.set(key, entry);
+          }
+          if (fa.oob) {
+            entry.oob = true;
+            entry.oobReason = fa.oob_reason || entry.oobReason;
+          }
+          if (WRITE_MODES.has(fa.mode)) entry.modified = true;
+          entry.modeCounts.set(fa.mode, (entry.modeCounts.get(fa.mode) || 0) + 1);
+          entry.tools.add(call.tool_name);
+          entry.turns.add(turn.turn_index);
+          entry.touches.push({
+            turnIndex: turn.turn_index,
+            subagent: subLabel,
+            mode: fa.mode,
+            oob: fa.oob,
+            call,
+          });
+        }
+      }
+    }
+  }
+
+  const allEntries = Array.from(byPath.values()).sort((a, b) => {
+    if (a.oob !== b.oob) return a.oob ? -1 : 1;
+    if (a.modified !== b.modified) return a.modified ? -1 : 1;
+    return a.path.localeCompare(b.path);
+  });
+
+  const totalCount = allEntries.length;
+  const modCount = allEntries.filter((e) => e.modified).length;
+  const readOnlyCount = totalCount - modCount;
+  const oobCount = allEntries.filter((e) => e.oob).length;
+
+  const filtered = allEntries.filter((e) => {
+    if (state.fileModeFilter === "modified" && !e.modified) return false;
+    if (state.fileModeFilter === "read" && e.modified) return false;
+    if (state.fileModeFilter === "oob" && !e.oob) return false;
+    if (state.textFilter) {
+      const q = state.textFilter;
+      const inPath = e.path.toLowerCase().includes(q);
+      const inTools = Array.from(e.tools).some((t) => t.toLowerCase().includes(q));
+      if (!inPath && !inTools) return false;
+    }
+    return true;
+  });
+
+  const stats = [
+    `${totalCount} file${totalCount === 1 ? "" : "s"}`,
+    `${modCount} modified`,
+    `${readOnlyCount} read-only`,
+  ];
+  if (oobCount > 0) {
+    stats.push(`<span class="count-danger">${oobCount} OOB</span>`);
+  }
+
+  const tabs = [
+    { id: "all", label: `All (${totalCount})` },
+    { id: "modified", label: `Modified (${modCount})` },
+    { id: "read", label: `Read only (${readOnlyCount})` },
+  ];
+  if (oobCount > 0 || state.fileModeFilter === "oob") {
+    tabs.push({ id: "oob", label: `OOB (${oobCount})` });
+  }
+
+  const parts = [...headerParts];
+  parts.push(`
+    <div class="files-toolbar">
+      <div class="files-stats">${stats.join(" · ")}</div>
+      <div class="filter-tabs" role="tablist" aria-label="Filter files">
+        ${tabs
+          .map(
+            (t) =>
+              `<button type="button" class="filter-tab${state.fileModeFilter === t.id ? " active" : ""}" data-file-filter="${t.id}">${esc(t.label)}</button>`
+          )
+          .join("")}
+      </div>
+    </div>
+  `);
+
+  if (filtered.length === 0) {
+    parts.push(`<div class="empty-state">No file accesses match the current filter.</div>`);
+    els.canvas.innerHTML = parts.join("");
+  } else {
+    parts.push(`
+      <table class="calls-table">
+        <thead>
+          <tr>
+            <th>Path</th>
+            <th class="col-modes">Access</th>
+            <th class="col-tools">Tools</th>
+            <th class="col-touches">Calls</th>
+            <th class="col-status">State</th>
+          </tr>
+        </thead>
+        <tbody>
+    `);
+    for (const e of filtered) {
+      const display = e.oob ? e.path : relPath(e.path, root);
+      const selected = e.path === state.selectedFilePath ? " selected" : "";
+      const pathCls = e.oob ? "status-oob" : "";
+      const stateHtml = e.oob ? `<span class="status-oob">OOB</span>` : "";
+      parts.push(`
+        <tr class="${selected}" data-file-path="${esc(e.path)}">
+          <td class="mono ${pathCls}" title="${esc(e.path)}">${esc(display)}</td>
+          <td class="col-modes mono">${formatModeCounts(e.modeCounts)}</td>
+          <td class="col-tools mono">${esc(Array.from(e.tools).join(", "))}</td>
+          <td class="col-touches mono">${e.touches.length}</td>
+          <td class="col-status">${stateHtml}</td>
+        </tr>
+      `);
+    }
+    parts.push(`</tbody></table>`);
+    els.canvas.innerHTML = parts.join("");
+  }
+
+  els.canvas.querySelectorAll("button[data-file-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.fileModeFilter = btn.dataset.fileFilter;
+      renderReport();
+    });
+  });
+
+  els.canvas.querySelectorAll("tr[data-file-path]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const entry = byPath.get(row.dataset.filePath);
+      if (entry) openFileInspector(entry, root);
+    });
+  });
+
+  if (state.selectedFilePath && byPath.has(state.selectedFilePath)) {
+    openFileInspector(byPath.get(state.selectedFilePath), root);
+  }
+}
+
+function formatModeCounts(modeCounts) {
+  const order = ["create", "write", "delete", "rename", "read", "search", "list"];
+  const labels = {
+    create: ["C", "mode-write"],
+    write: ["W", "mode-write"],
+    delete: ["D", "mode-delete"],
+    rename: ["M", "mode-write"],
+    read: ["R", "mode-read"],
+    search: ["S", "mode-read"],
+    list: ["L", "mode-read"],
+  };
+  const out = [];
+  for (const m of order) {
+    const n = modeCounts.get(m);
+    if (!n) continue;
+    const [short, cls] = labels[m] || [m[0].toUpperCase(), "mode-read"];
+    out.push(`<span class="${cls}">${short}${n > 1 ? `×${n}` : ""}</span>`);
+  }
+  return out.join(" ");
+}
+
+function openFileInspector(entry, root) {
+  state.selectedFilePath = entry.path;
+  state.selectedCallId = null;
+  els.inspector.classList.remove("hidden");
+  els.inspectorTitle.textContent = entry.path.split("/").pop() || entry.path;
+
+  els.canvas.querySelectorAll("tr[data-file-path]").forEach((row) => {
+    row.classList.toggle("selected", row.dataset.filePath === entry.path);
+  });
+
+  const parts = [];
+  parts.push(`<div class="kv-grid">`);
+  parts.push(`<span class="kv-key">Path</span><span class="kv-val mono">${esc(entry.path)}</span>`);
+  if (!entry.oob && root) {
+    parts.push(`<span class="kv-key">Relative</span><span class="kv-val mono">${esc(relPath(entry.path, root))}</span>`);
+  }
+  parts.push(`<span class="kv-key">Access</span><span class="kv-val mono">${formatModeCounts(entry.modeCounts)}</span>`);
+  if (entry.oob) {
+    parts.push(`<span class="kv-key">Out of bounds</span><span class="kv-val mono status-oob">${esc(entry.oobReason || "outside workspace")}</span>`);
+  }
+  parts.push(`</div>`);
+
+  parts.push(`<div class="inspector-section"><div class="section-label">Activity (${entry.touches.length})</div>`);
+  for (const t of entry.touches) {
+    const c = t.call;
+    const subTag = t.subagent ? ` · subagent ${t.subagent}` : "";
+    const statusTag = c.status === "error" ? ` · <span class="status-error">error</span>` : "";
+    const diffHtml = renderChangePreview(c, entry.path);
+    parts.push(`
+      <div class="touch-item">
+        <div class="touch-header">
+          <span class="mono"><strong>${esc(t.mode)}</strong> · #${c.seq} ${esc(c.tool_name)}</span>
+          <span class="touch-meta">Turn ${t.turnIndex}${esc(subTag)}${statusTag}</span>
+        </div>
+        ${diffHtml}
+      </div>
+    `);
+  }
+  parts.push(`</div>`);
+
+  els.inspectorBody.innerHTML = parts.join("");
+}
+
+function renderChangePreview(call, targetPath) {
+  const args = call.args || {};
+  const name = (call.tool_name || "").toLowerCase();
+
+  // Claude Edit / Gemini replace: old_string -> new_string
+  if (typeof args.old_string === "string" || typeof args.new_string === "string") {
+    return renderSimpleDiff(args.old_string || "", args.new_string || "");
+  }
+
+  // Antigravity edit_file: Target/Replacement or Edits[]
+  if (Array.isArray(args.Edits) && args.Edits.length > 0) {
+    return args.Edits.map((ed) => renderSimpleDiff(ed.Target || "", ed.Replacement || "")).join("");
+  }
+  if (typeof args.Target === "string" || typeof args.Replacement === "string") {
+    return renderSimpleDiff(args.Target || "", args.Replacement || "");
+  }
+
+  // Codex apply_patch
+  if (name === "apply_patch" && typeof args.patch === "string") {
+    const section = extractPatchForFile(args.patch, targetPath) || args.patch;
+    return renderPatchText(section);
+  }
+
+  // Write / write_file: content preview
+  const written = typeof args.content === "string" ? args.content : (typeof args.Content === "string" ? args.Content : null);
+  if (written !== null) {
+    const lines = written.split("\n");
+    const preview = lines.slice(0, 20).join("\n");
+    const more = lines.length > 20 ? `\n… (${lines.length - 20} more lines)` : "";
+    return `<pre class="code-block">${esc(preview + more)}</pre>`;
+  }
+
+  // Read with line range
+  if (args.offset != null || args.limit != null || args.StartLine != null || args.EndLine != null) {
+    const range = args.StartLine != null
+      ? `lines ${args.StartLine}–${args.EndLine ?? "end"}`
+      : `offset ${args.offset ?? 1}, limit ${args.limit ?? "all"}`;
+    return `<div class="touch-meta mono">${esc(range)}</div>`;
+  }
+
+  return "";
+}
+
+function renderSimpleDiff(oldStr, newStr) {
+  const lines = [];
+  if (oldStr) {
+    for (const l of oldStr.split("\n").slice(0, 25)) {
+      lines.push(`<div class="diff-line diff-del">-${esc(l)}</div>`);
+    }
+  }
+  if (newStr) {
+    for (const l of newStr.split("\n").slice(0, 25)) {
+      lines.push(`<div class="diff-line diff-add">+${esc(l)}</div>`);
+    }
+  }
+  if (lines.length === 0) return "";
+  return `<div class="diff-block">${lines.join("")}</div>`;
+}
+
+function renderPatchText(patch) {
+  const rawLines = patch.split("\n").slice(0, 50);
+  const html = rawLines.map((l) => {
+    if (l.startsWith("+") && !l.startsWith("+++")) return `<div class="diff-line diff-add">${esc(l)}</div>`;
+    if (l.startsWith("-") && !l.startsWith("---")) return `<div class="diff-line diff-del">${esc(l)}</div>`;
+    if (l.startsWith("@@") || l.startsWith("*** ")) return `<div class="diff-line diff-hunk">${esc(l)}</div>`;
+    return `<div class="diff-line">${esc(l)}</div>`;
+  });
+  return `<div class="diff-block">${html.join("")}</div>`;
+}
+
+function extractPatchForFile(patch, targetPath) {
+  const lines = patch.split("\n");
+  const base = targetPath.split("/").pop();
+  let collecting = false;
+  const out = [];
+  for (const l of lines) {
+    if (l.startsWith("*** Update File:") || l.startsWith("*** Add File:") || l.startsWith("*** Delete File:")) {
+      const p = l.split(":", 2)[1]?.trim() || "";
+      collecting = targetPath.endsWith(p) || (base && p.endsWith(base));
+      if (collecting) out.push(l);
+      continue;
+    }
+    if (l.startsWith("*** End Patch")) {
+      if (collecting) break;
+      continue;
+    }
+    if (collecting) out.push(l);
+  }
+  return out.length > 0 ? out.join("\n") : null;
 }
 
 function updateStatePill(hasPending) {
