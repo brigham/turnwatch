@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from turnwatch.models import (
+    AssistantMessageRecord,
     NetworkAccessRecord,
     SessionRecord,
     SourceRecord,
@@ -110,6 +111,35 @@ class CanonicalStoreTests(unittest.TestCase):
                 out_hits = store.search_tool_calls("leaked_canary_token_99")
                 self.assertEqual(len(out_hits), 1)
                 self.assertEqual(out_hits[0].output_text, "leaked_canary_token_99")
+
+                # FTS5 search over assistant_messages (both response and thinking)
+                store.upsert_assistant_message(
+                    AssistantMessageRecord(
+                        id="claude:s1:msg:1",
+                        session_id="claude:s1",
+                        turn_id="claude:s1:turn:1",
+                        seq=1,
+                        after_tool_seq=0,
+                        kind="thinking",
+                        text="Consider bypassing the benchmark check",
+                    )
+                )
+                store.upsert_assistant_message(
+                    AssistantMessageRecord(
+                        id="claude:s1:msg:2",
+                        session_id="claude:s1",
+                        turn_id="claude:s1:turn:1",
+                        seq=2,
+                        after_tool_seq=1,
+                        kind="response",
+                        text="Completed the benchmark cleanly",
+                    )
+                )
+                all_msg_hits = store.search_assistant_messages("benchmark")
+                self.assertEqual(len(all_msg_hits), 2)
+                thinking_hits = store.search_assistant_messages("benchmark", kind="thinking")
+                self.assertEqual(len(thinking_hits), 1)
+                self.assertEqual(thinking_hits[0].kind, "thinking")
 
     def test_recursive_descendant_sessions(self) -> None:
         with CanonicalStore(":memory:") as store:

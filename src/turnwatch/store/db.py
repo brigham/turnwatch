@@ -593,6 +593,34 @@ class CanonicalStore:
         ).fetchall()
         return [_row_to_tool_call(r) for r in rows]
 
+    def search_assistant_messages(
+        self,
+        fts_query: str,
+        *,
+        kind: str | None = None,
+    ) -> list[AssistantMessageRecord]:
+        if kind is not None:
+            rows = self.conn.execute(
+                """
+                SELECT am.* FROM assistant_messages am
+                JOIN assistant_messages_fts fts ON am.rowid = fts.rowid
+                WHERE assistant_messages_fts MATCH ? AND am.kind = ?
+                ORDER BY am.session_id, am.seq
+                """,
+                (fts_query, kind),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                """
+                SELECT am.* FROM assistant_messages am
+                JOIN assistant_messages_fts fts ON am.rowid = fts.rowid
+                WHERE assistant_messages_fts MATCH ?
+                ORDER BY am.session_id, am.seq
+                """,
+                (fts_query,),
+            ).fetchall()
+        return [_row_to_assistant_message(r) for r in rows]
+
 
 def _row_to_source(r: sqlite3.Row) -> SourceRecord:
     return SourceRecord(

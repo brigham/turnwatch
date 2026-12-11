@@ -79,9 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("--query", required=True, help="FTS5 query string")
     p_search.add_argument(
         "--target",
-        choices=("network", "tools"),
+        choices=("network", "tools", "messages", "thinking"),
         default="network",
-        help="Search network queries/URLs (default) or tool calls",
+        help="Search network queries/URLs (default), tool calls, assistant messages, or thinking blocks",
     )
     p_search.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON results")
 
@@ -290,7 +290,7 @@ def _cmd_search(ns: argparse.Namespace) -> int:
                 for r in rows:
                     target = r.url or r.query or ""
                     print(f"[{r.session_id}] {r.kind}: {target}")
-        else:
+        elif ns.target == "tools":
             rows = store.search_tool_calls(ns.query)
             if ns.as_json:
                 print(
@@ -313,6 +313,32 @@ def _cmd_search(ns: argparse.Namespace) -> int:
             else:
                 for r in rows:
                     print(f"[{r.session_id}] #{r.seq} {r.tool_name}: {r.args_summary}")
+        else:
+            kind_filter = "thinking" if ns.target == "thinking" else None
+            rows = store.search_assistant_messages(ns.query, kind=kind_filter)
+            if ns.as_json:
+                print(
+                    json.dumps(
+                        [
+                            {
+                                "id": r.id,
+                                "session_id": r.session_id,
+                                "turn_id": r.turn_id,
+                                "seq": r.seq,
+                                "kind": r.kind,
+                                "phase": r.phase,
+                                "text": r.text,
+                                "created_at": r.created_at,
+                            }
+                            for r in rows
+                        ],
+                        indent=2,
+                    )
+                )
+            else:
+                for r in rows:
+                    preview = " ".join(r.text.split())[:140]
+                    print(f"[{r.session_id}] #{r.seq} ({r.kind}): {preview}")
     return 0
 
 
