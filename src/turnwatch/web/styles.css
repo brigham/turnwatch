@@ -868,3 +868,53 @@ html, body {
   gap: 4px;
   min-width: 0;
 }
+
+/* Tools filter popover */
+.btn.active-filter {
+  background: var(--bg-selected);
+  font-weight: 600;
+}
+
+.tool-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.tool-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+
+.tool-check-row:hover {
+  background: var(--bg-hover);
+}
+
+.tool-check-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tool-check-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-check-count {
+  color: var(--text-faint);
+  font-size: 11px;
+  flex-shrink: 0;
+}

@@ -9,6 +9,8 @@ const state = {
   lastOnly: true,
   rollup: true,
   textFilter: "",
+  selectedCategories: new Set(),
+  selectedTools: new Set(),
   rootOverride: "",
   checkOobPaths: true,
   includeOutputs: false,
@@ -40,6 +42,11 @@ const els = {
   scopeAll: document.getElementById("scope-all"),
   rollupToggle: document.getElementById("rollup-toggle"),
   filterInput: document.getElementById("filter-input"),
+  toolsBtn: document.getElementById("tools-btn"),
+  toolsPopover: document.getElementById("tools-popover"),
+  toolCatChecks: document.getElementById("tool-cat-checks"),
+  toolNameChecks: document.getElementById("tool-name-checks"),
+  clearTools: document.getElementById("clear-tools"),
   policyBtn: document.getElementById("policy-btn"),
   policyPopover: document.getElementById("policy-popover"),
   rootInput: document.getElementById("root-input"),
@@ -133,8 +140,25 @@ function bindEvents() {
     renderReport();
   });
 
+  els.toolsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    els.policyPopover.classList.add("hidden");
+    els.policyBtn.setAttribute("aria-expanded", "false");
+    const closed = els.toolsPopover.classList.toggle("hidden");
+    els.toolsBtn.setAttribute("aria-expanded", String(!closed));
+  });
+
+  els.clearTools.addEventListener("click", () => {
+    state.selectedCategories.clear();
+    state.selectedTools.clear();
+    updateToolsButton();
+    renderReport();
+  });
+
   els.policyBtn.addEventListener("click", (e) => {
     e.stopPropagation();
+    els.toolsPopover.classList.add("hidden");
+    els.toolsBtn.setAttribute("aria-expanded", "false");
     const open = els.policyPopover.classList.toggle("hidden");
     els.policyBtn.setAttribute("aria-expanded", String(!open));
   });
@@ -143,6 +167,10 @@ function bindEvents() {
     if (!els.policyPopover.contains(e.target) && e.target !== els.policyBtn) {
       els.policyPopover.classList.add("hidden");
       els.policyBtn.setAttribute("aria-expanded", "false");
+    }
+    if (!els.toolsPopover.contains(e.target) && e.target !== els.toolsBtn) {
+      els.toolsPopover.classList.add("hidden");
+      els.toolsBtn.setAttribute("aria-expanded", "false");
     }
   });
 
@@ -181,6 +209,7 @@ function bindEvents() {
     if (e.key === "Escape") {
       closeInspector();
       els.policyPopover.classList.add("hidden");
+      els.toolsPopover.classList.add("hidden");
       return;
     }
     const tag = e.target?.tagName;
@@ -271,7 +300,10 @@ function renderSessionList() {
       state.selectedSessionId = s.session_id;
       state.followLatest = false;
       state.collapsedTurns.clear();
+      state.selectedCategories.clear();
+      state.selectedTools.clear();
       state.activeTurnIndex = null;
+      updateToolsButton();
       els.followLatest.checked = false;
       closeInspector();
       renderSessionList();
@@ -331,6 +363,7 @@ function renderReport() {
   const primary = report.sessions[0];
   const byId = new Map(report.sessions.map((s) => [s.id, s]));
   const root = report.policy?.root || primary.cwd || "";
+  populateToolsPopover(primary, byId);
 
   const shortTitle = primary.cwd
     ? primary.cwd.split("/").filter(Boolean).pop()
@@ -372,26 +405,45 @@ function renderReport() {
 
   const callLookup = new Map();
   const msgLookup = new Map();
+  const isFiltered = hasActiveFilter();
+
+  // Pre-evaluate matching turns when a filter is active so non-matching turns are hidden
+  const renderedTurns = [];
+  for (const turn of primary.turns) {
+    const res = buildTurnRender(turn, byId, root, callLookup, msgLookup);
+    if (!isFiltered || res.hasMatch) {
+      renderedTurns.push(res);
+    }
+  }
+
   const multiTurn = !state.lastOnly && primary.turns.length > 1;
+  const visibleTurns = renderedTurns.map((r) => r.turn);
 
   if (multiTurn) {
     if (
-      state.activeTurnIndex == null ||
-      !primary.turns.some((t) => t.turn_index === state.activeTurnIndex)
+      visibleTurns.length > 0 &&
+      (state.activeTurnIndex == null ||
+        !visibleTurns.some((t) => t.turn_index === state.activeTurnIndex))
     ) {
-      state.activeTurnIndex = primary.turns[0].turn_index;
+      state.activeTurnIndex = visibleTurns[0].turn_index;
     }
-    parts.unshift(renderTurnNavBar(primary.turns));
+    parts.unshift(
+      renderTurnNavBar(renderedTurns, primary.turns.length, isFiltered)
+    );
   }
 
-  for (const turn of primary.turns) {
-    parts.push(renderTurnHtml(turn, byId, root, callLookup, msgLookup, multiTurn));
+  if (renderedTurns.length === 0) {
+    parts.push(`<div class="empty-state">No turns match the current filter.</div>`);
+  } else {
+    for (const r of renderedTurns) {
+      parts.push(renderTurnSection(r, multiTurn, isFiltered));
+    }
   }
 
   els.canvas.innerHTML = parts.join("");
 
   if (multiTurn) {
-    bindTurnNavBar(primary.turns);
+    bindTurnNavBar(visibleTurns);
   }
 
   // Bind row clicks for the inspector
@@ -416,17 +468,16 @@ function renderReport() {
   }
 }
 
-function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = false) {
+function hasActiveFilter() {
+  return Boolean(
+    state.textFilter ||
+    state.selectedCategories.size > 0 ||
+    state.selectedTools.size > 0
+  );
+}
+
+function buildTurnRender(turn, byId, root, callLookup, msgLookup) {
   const s = turn.summary || {};
-  const counts = [];
-  counts.push(`${s.tool_call_count || 0} calls`);
-  if (s.files_written?.length) counts.push(`${s.files_written.length} written`);
-  if (s.subagent_count) counts.push(`${s.subagent_count} subagent${s.subagent_count === 1 ? "" : "s"}`);
-  const uShort = formatUsageShort(s.usage);
-  if (uShort) counts.push(`<span class="mono">${esc(uShort)}</span>`);
-  if (s.oob_paths?.length) counts.push(`<span class="count-danger">${s.oob_paths.length} OOB path</span>`);
-  if (s.flagged_search_count) counts.push(`<span class="count-danger">${s.flagged_search_count} flagged search</span>`);
-  else if (s.oob_network_count) counts.push(`<span class="count-warn">${s.oob_network_count} external net</span>`);
 
   // Collect all calls for this turn (+ rolled-up subagents)
   const subSessions = state.rollup
@@ -442,6 +493,98 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = f
   for (const c of allCalls) callLookup.set(c.id, c);
   const turnMsgs = turn.assistant_messages || [];
   for (const m of turnMsgs) msgLookup.set(m.id, m);
+
+  const mainCalls = filterCalls(turn.tool_calls || []);
+  const subGroups = subSessions
+    .map((sub) => ({
+      sub,
+      calls: filterCalls((sub.turns || []).flatMap((st) => st.tool_calls || [])),
+    }))
+    .filter((g) => g.calls.length > 0);
+  const matchedCallCount =
+    mainCalls.length + subGroups.reduce((sum, g) => sum + g.calls.length, 0);
+
+  const maxMainSeq = (turn.tool_calls || []).reduce((mx, c) => Math.max(mx, c.seq || 0), 0);
+  const visibleMsgs = state.includeThinking
+    ? turnMsgs
+    : turnMsgs.filter((m) => m.kind !== "thinking");
+  const lastRespIdx = visibleMsgs.findLastIndex(
+    (m) => m.kind !== "thinking" && m.after_tool_seq >= maxMainSeq && m.phase !== "commentary"
+  );
+  let finalMsg = null;
+  let inlineMsgs = [];
+  if (lastRespIdx !== -1) {
+    finalMsg = visibleMsgs[lastRespIdx];
+    inlineMsgs = visibleMsgs.filter((_, idx) => idx !== lastRespIdx);
+  } else {
+    inlineMsgs = visibleMsgs;
+  }
+
+  const toolFilterOnly =
+    !state.textFilter &&
+    (state.selectedCategories.size > 0 || state.selectedTools.size > 0);
+
+  if (state.textFilter) {
+    inlineMsgs = inlineMsgs.filter((m) => (m.text || "").toLowerCase().includes(state.textFilter));
+  } else if (toolFilterOnly) {
+    inlineMsgs = [];
+  }
+
+  const finalMsgMatches =
+    Boolean(finalMsg) &&
+    !toolFilterOnly &&
+    (!state.textFilter || (finalMsg.text || "").toLowerCase().includes(state.textFilter));
+
+  const oobSet = new Set(s.oob_paths || []);
+  const fileRows = [];
+  for (const p of s.files_written || []) fileRows.push({ mode: "W", path: p, oob: oobSet.has(p) });
+  for (const p of s.files_read || []) {
+    if (!(s.files_written || []).includes(p)) fileRows.push({ mode: "R", path: p, oob: oobSet.has(p) });
+  }
+  const filteredFiles = state.textFilter
+    ? fileRows.filter((r) => r.path.toLowerCase().includes(state.textFilter))
+    : (toolFilterOnly ? [] : fileRows);
+
+  const promptMatches =
+    Boolean(state.textFilter) &&
+    (turn.prompt_text || "").toLowerCase().includes(state.textFilter);
+
+  const hasMatch = toolFilterOnly
+    ? matchedCallCount > 0
+    : (matchedCallCount > 0 || inlineMsgs.length > 0 || finalMsgMatches || filteredFiles.length > 0 || promptMatches);
+
+  return {
+    turn,
+    summary: s,
+    root,
+    allCalls,
+    mainCalls,
+    subGroups,
+    matchedCallCount,
+    inlineMsgs,
+    finalMsg: finalMsgMatches ? finalMsg : null,
+    filteredFiles,
+    hasMatch,
+  };
+}
+
+function renderTurnSection(r, collapsible, isFiltered) {
+  const { turn, summary: s, root, allCalls, mainCalls, subGroups, matchedCallCount, inlineMsgs, finalMsg, filteredFiles } = r;
+
+  const counts = [];
+  const totalCalls = s.tool_call_count || 0;
+  if (isFiltered) {
+    counts.push(`<strong>${matchedCallCount}</strong> / ${totalCalls} calls`);
+  } else {
+    counts.push(`${totalCalls} calls`);
+  }
+  if (s.files_written?.length) counts.push(`${s.files_written.length} written`);
+  if (s.subagent_count) counts.push(`${s.subagent_count} subagent${s.subagent_count === 1 ? "" : "s"}`);
+  const uShort = formatUsageShort(s.usage);
+  if (uShort) counts.push(`<span class="mono">${esc(uShort)}</span>`);
+  if (s.oob_paths?.length) counts.push(`<span class="count-danger">${s.oob_paths.length} OOB path</span>`);
+  if (s.flagged_search_count) counts.push(`<span class="count-danger">${s.flagged_search_count} flagged search</span>`);
+  else if (s.oob_network_count) counts.push(`<span class="count-warn">${s.oob_network_count} external net</span>`);
 
   // Build exceptional flags (only shown when non-empty)
   const flags = [];
@@ -487,7 +630,7 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = f
   `);
   html.push(`<div class="turn-body${isCollapsed ? " hidden" : ""}">`);
 
-  if (flags.length > 0) {
+  if (flags.length > 0 && !isFiltered) {
     const warnOnly = flags.every((f) => f.level === "warn");
     html.push(`<div class="flags-block${warnOnly ? " warn-only" : ""}">`);
     for (const f of flags) {
@@ -501,54 +644,20 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = f
     html.push(`</div>`);
   }
 
-  // Compact file summary
-  const oobSet = new Set(s.oob_paths || []);
-  const fileRows = [];
-  for (const p of s.files_written || []) fileRows.push({ mode: "W", path: p, oob: oobSet.has(p) });
-  for (const p of s.files_read || []) {
-    if (!(s.files_written || []).includes(p)) fileRows.push({ mode: "R", path: p, oob: oobSet.has(p) });
-  }
-  const filteredFiles = state.textFilter
-    ? fileRows.filter((r) => r.path.toLowerCase().includes(state.textFilter))
-    : fileRows;
-
   if (filteredFiles.length > 0) {
     html.push(`<div class="files-section">`);
     html.push(`<div class="section-label">Files (${filteredFiles.length})</div>`);
     html.push(`<div class="file-list">`);
-    for (const r of filteredFiles) {
-      const display = r.oob ? r.path : relPath(r.path, root);
+    for (const fr of filteredFiles) {
+      const display = fr.oob ? fr.path : relPath(fr.path, root);
       html.push(`
-        <div class="file-row mono${r.oob ? " oob" : ""}">
-          <span class="file-mode">${r.mode}</span>
+        <div class="file-row mono${fr.oob ? " oob" : ""}">
+          <span class="file-mode">${fr.mode}</span>
           <span>${esc(display)}</span>
         </div>
       `);
     }
     html.push(`</div></div>`);
-  }
-
-  // Tool calls + interleaved commentary messages
-  const mainCalls = filterCalls(turn.tool_calls || []);
-  const maxMainSeq = (turn.tool_calls || []).reduce((mx, c) => Math.max(mx, c.seq || 0), 0);
-
-  // Separate final response (last non-thinking assistant message after all tool calls) from inline items
-  let finalMsg = null;
-  let inlineMsgs = [];
-  const visibleMsgs = state.includeThinking
-    ? turnMsgs
-    : turnMsgs.filter((m) => m.kind !== "thinking");
-  const lastRespIdx = visibleMsgs.findLastIndex(
-    (m) => m.kind !== "thinking" && m.after_tool_seq >= maxMainSeq && m.phase !== "commentary"
-  );
-  if (lastRespIdx !== -1) {
-    finalMsg = visibleMsgs[lastRespIdx];
-    inlineMsgs = visibleMsgs.filter((_, idx) => idx !== lastRespIdx);
-  } else {
-    inlineMsgs = visibleMsgs;
-  }
-  if (state.textFilter) {
-    inlineMsgs = inlineMsgs.filter((m) => (m.text || "").toLowerCase().includes(state.textFilter));
   }
 
   // Merge mainCalls and inlineMsgs chronologically using after_tool_seq
@@ -564,11 +673,6 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = f
       ? a.sortToolSeq - b.sortToolSeq
       : (a.sortSub !== b.sortSub ? a.sortSub - b.sortSub : a.seq - b.seq)
   );
-
-  const subGroups = subSessions.map((sub) => ({
-    sub,
-    calls: filterCalls((sub.turns || []).flatMap((st) => st.tool_calls || [])),
-  })).filter((g) => g.calls.length > 0);
 
   if (timelineItems.length > 0 || subGroups.length > 0) {
     html.push(`
@@ -612,7 +716,7 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = f
     html.push(`</tbody></table>`);
   }
 
-  if (finalMsg && (!state.textFilter || (finalMsg.text || "").toLowerCase().includes(state.textFilter))) {
+  if (finalMsg) {
     html.push(`
       <div class="final-response">
         <div class="final-response-label">Response</div>
@@ -625,10 +729,12 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = f
   return html.join("");
 }
 
-function renderTurnNavBar(turns) {
-  const allCollapsed = turns.every((t) => state.collapsedTurns.has(t.id));
-  const opts = turns
-    .map((t) => {
+function renderTurnNavBar(renderedTurns, totalTurnCount, isFiltered) {
+  const turns = renderedTurns.map((r) => r.turn);
+  const allCollapsed = turns.length > 0 && turns.every((t) => state.collapsedTurns.has(t.id));
+  const opts = renderedTurns
+    .map((r) => {
+      const t = r.turn;
       const sm = t.summary || {};
       const badges = [];
       if (sm.oob_paths?.length) badges.push(`${sm.oob_paths.length} OOB`);
@@ -637,20 +743,28 @@ function renderTurnNavBar(turns) {
       const suffix = badges.length ? ` [${badges.join(", ")}]` : "";
       const prompt = oneLine(t.prompt_text || "(empty)").slice(0, 60);
       const sel = t.turn_index === state.activeTurnIndex ? " selected" : "";
-      return `<option value="${t.turn_index}"${sel}>Turn ${t.turn_index}/${turns.length} (${sm.tool_call_count || 0} calls)${esc(suffix)} — ${esc(prompt)}</option>`;
+      const countText = isFiltered
+        ? `${r.matchedCallCount}/${sm.tool_call_count || 0} calls`
+        : `${sm.tool_call_count || 0} calls`;
+      return `<option value="${t.turn_index}"${sel}>Turn ${t.turn_index}/${totalTurnCount} (${countText})${esc(suffix)} — ${esc(prompt)}</option>`;
     })
     .join("");
+
+  const matchLabel = isFiltered
+    ? `<span class="touch-meta">${renderedTurns.length} of ${totalTurnCount} turns</span>`
+    : "";
 
   return `
     <div class="turn-nav-bar" id="turn-nav-bar">
       <div class="turn-nav-group">
-        <button type="button" class="btn" id="turn-first" title="First turn">First</button>
-        <button type="button" class="btn" id="turn-prev" title="Previous turn ([)">Prev</button>
-        <select class="turn-select" id="turn-select" aria-label="Jump to turn">${opts}</select>
-        <button type="button" class="btn" id="turn-next" title="Next turn (])">Next</button>
-        <button type="button" class="btn" id="turn-last" title="Last turn">Last</button>
+        <button type="button" class="btn" id="turn-first" title="First turn"${turns.length === 0 ? " disabled" : ""}>First</button>
+        <button type="button" class="btn" id="turn-prev" title="Previous turn ([)"${turns.length === 0 ? " disabled" : ""}>Prev</button>
+        <select class="turn-select" id="turn-select" aria-label="Jump to turn"${turns.length === 0 ? " disabled" : ""}>${opts || "<option>No matching turns</option>"}</select>
+        <button type="button" class="btn" id="turn-next" title="Next turn (])"${turns.length === 0 ? " disabled" : ""}>Next</button>
+        <button type="button" class="btn" id="turn-last" title="Last turn"${turns.length === 0 ? " disabled" : ""}>Last</button>
+        ${matchLabel}
       </div>
-      <button type="button" class="btn" id="toggle-all-turns">${allCollapsed ? "Expand all" : "Collapse all"}</button>
+      <button type="button" class="btn" id="toggle-all-turns"${turns.length === 0 ? " disabled" : ""}>${allCollapsed ? "Expand all" : "Collapse all"}</button>
     </div>
   `;
 }
@@ -714,11 +828,14 @@ function bindTurnNavBar(turns) {
 }
 
 function stepTurn(delta) {
-  const turns = state.report?.sessions?.[0]?.turns || [];
-  if (state.lastOnly || state.activeView !== "timeline" || turns.length <= 1) return;
-  const curIdx = turns.findIndex((t) => t.turn_index === state.activeTurnIndex);
-  const nextPos = Math.max(0, Math.min(turns.length - 1, (curIdx === -1 ? 0 : curIdx) + delta));
-  jumpToTurn(turns[nextPos].turn_index);
+  if (state.lastOnly || state.activeView !== "timeline") return;
+  const visible = Array.from(
+    els.canvas.querySelectorAll("section.turn[data-turn-index]")
+  ).map((el) => Number(el.dataset.turnIndex));
+  if (visible.length <= 1) return;
+  const curIdx = visible.indexOf(state.activeTurnIndex);
+  const nextPos = Math.max(0, Math.min(visible.length - 1, (curIdx === -1 ? 0 : curIdx) + delta));
+  jumpToTurn(visible[nextPos]);
 }
 
 function jumpToTurn(turnIndex) {
@@ -890,6 +1007,7 @@ function renderPermissionsView(headerParts, primary, byId, root) {
     }
     for (const { label: subLabel, calls } of groups) {
       for (const call of calls) {
+        if (!matchesToolFilter(call)) continue;
         const isDenied = call.permission_decision === "denied";
         const isEscalated = !isDenied && (call.permission_decision === "escalated" || call.sandboxed === false);
         const isSandboxed = call.sandboxed === true && !isDenied && !isEscalated;
@@ -1031,6 +1149,7 @@ function renderFilesView(headerParts, primary, byId, root) {
 
     for (const { label: subLabel, calls } of groups) {
       for (const call of calls) {
+        if (!matchesToolFilter(call)) continue;
         for (const fa of call.file_accesses || []) {
           const key = fa.path_resolved || fa.path_raw;
           if (!key) continue;
@@ -1403,10 +1522,86 @@ function connectSSE() {
   });
 }
 
+function matchesToolFilter(c) {
+  const hasCat = state.selectedCategories.size > 0;
+  const hasTool = state.selectedTools.size > 0;
+  if (!hasCat && !hasTool) return true;
+  if (hasCat && state.selectedCategories.has(c.category)) return true;
+  if (hasTool && state.selectedTools.has(c.tool_name)) return true;
+  return false;
+}
+
+function updateToolsButton() {
+  const total = state.selectedCategories.size + state.selectedTools.size;
+  els.toolsBtn.textContent = total > 0 ? `Tools (${total})` : "Tools";
+  els.toolsBtn.classList.toggle("active-filter", total > 0);
+}
+
+function populateToolsPopover(primary, byId) {
+  const catCounts = new Map();
+  const toolCounts = new Map();
+
+  for (const turn of primary.turns || []) {
+    const calls = [...(turn.tool_calls || [])];
+    if (state.rollup) {
+      for (const subId of turn.subagent_session_ids || []) {
+        const sub = byId.get(subId);
+        if (!sub) continue;
+        for (const st of sub.turns || []) calls.push(...(st.tool_calls || []));
+      }
+    }
+    for (const c of calls) {
+      if (c.category) catCounts.set(c.category, (catCounts.get(c.category) || 0) + 1);
+      if (c.tool_name) toolCounts.set(c.tool_name, (toolCounts.get(c.tool_name) || 0) + 1);
+    }
+  }
+
+  const renderList = (container, countsMap, selectedSet, isMono) => {
+    const sorted = Array.from(countsMap.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (sorted.length === 0) {
+      container.innerHTML = `<div class="touch-meta">None in current view</div>`;
+      return;
+    }
+    container.innerHTML = "";
+    for (const [name, count] of sorted) {
+      const label = document.createElement("label");
+      label.className = "tool-check-row";
+      const left = document.createElement("span");
+      left.className = "tool-check-left";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = selectedSet.has(name);
+      cb.addEventListener("change", () => {
+        if (cb.checked) selectedSet.add(name);
+        else selectedSet.delete(name);
+        updateToolsButton();
+        renderReport();
+      });
+      const text = document.createElement("span");
+      text.className = "tool-check-name" + (isMono ? " mono" : "");
+      text.textContent = name;
+      left.append(cb, text);
+      const cnt = document.createElement("span");
+      cnt.className = "tool-check-count mono";
+      cnt.textContent = String(count);
+      label.append(left, cnt);
+      container.appendChild(label);
+    }
+  };
+
+  renderList(els.toolCatChecks, catCounts, state.selectedCategories, false);
+  renderList(els.toolNameChecks, toolCounts, state.selectedTools, true);
+  updateToolsButton();
+}
+
 function filterCalls(calls) {
-  if (!state.textFilter) return calls;
+  let out = calls;
+  if (state.selectedCategories.size > 0 || state.selectedTools.size > 0) {
+    out = out.filter(matchesToolFilter);
+  }
+  if (!state.textFilter) return out;
   const q = state.textFilter;
-  return calls.filter((c) => {
+  return out.filter((c) => {
     if ((c.tool_name || "").toLowerCase().includes(q)) return true;
     if ((c.args_summary || "").toLowerCase().includes(q)) return true;
     if ((c.output_text || "").toLowerCase().includes(q)) return true;

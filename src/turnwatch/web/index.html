@@ -51,7 +51,24 @@
             <span>Subagents</span>
           </label>
 
-          <input type="search" id="filter-input" class="text-input filter-input" placeholder="Filter tools, paths, queries" aria-label="Filter tools, paths, queries">
+          <input type="search" id="filter-input" class="text-input filter-input" placeholder="Filter paths, commands, queries" aria-label="Filter paths, commands, queries">
+
+          <div class="popover-wrap">
+            <button type="button" class="btn" id="tools-btn" aria-expanded="false">Tools</button>
+            <div class="popover hidden" id="tools-popover" role="dialog" aria-label="Filter by tool">
+              <div class="field">
+                <span class="field-label">Categories</span>
+                <div id="tool-cat-checks" class="tool-check-list"></div>
+              </div>
+              <div class="field">
+                <span class="field-label">Tool names</span>
+                <div id="tool-name-checks" class="tool-check-list"></div>
+              </div>
+              <div class="popover-actions">
+                <button type="button" class="btn" id="clear-tools">Clear</button>
+              </div>
+            </div>
+          </div>
 
           <div class="popover-wrap">
             <button type="button" class="btn" id="policy-btn" aria-expanded="false">Policy</button>
