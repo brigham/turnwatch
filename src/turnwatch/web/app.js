@@ -20,6 +20,8 @@ const state = {
   report: null,
   selectedCallId: null,
   selectedFilePath: null,
+  collapsedTurns: new Set(),
+  activeTurnIndex: null,
   sseConnected: true,
 };
 
@@ -179,8 +181,16 @@ function bindEvents() {
     if (e.key === "Escape") {
       closeInspector();
       els.policyPopover.classList.add("hidden");
+      return;
+    }
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key === "[" || e.key === "]") {
+      stepTurn(e.key === "]" ? 1 : -1);
     }
   });
+
+  els.canvas.addEventListener("scroll", syncActiveTurnOnScroll, { passive: true });
 }
 
 async function loadPresets() {
@@ -260,6 +270,8 @@ function renderSessionList() {
     btn.addEventListener("click", async () => {
       state.selectedSessionId = s.session_id;
       state.followLatest = false;
+      state.collapsedTurns.clear();
+      state.activeTurnIndex = null;
       els.followLatest.checked = false;
       closeInspector();
       renderSessionList();
@@ -358,12 +370,27 @@ function renderReport() {
 
   const callLookup = new Map();
   const msgLookup = new Map();
+  const multiTurn = !state.lastOnly && primary.turns.length > 1;
+
+  if (multiTurn) {
+    if (
+      state.activeTurnIndex == null ||
+      !primary.turns.some((t) => t.turn_index === state.activeTurnIndex)
+    ) {
+      state.activeTurnIndex = primary.turns[0].turn_index;
+    }
+    parts.unshift(renderTurnNavBar(primary.turns));
+  }
 
   for (const turn of primary.turns) {
-    parts.push(renderTurnHtml(turn, byId, root, callLookup, msgLookup));
+    parts.push(renderTurnHtml(turn, byId, root, callLookup, msgLookup, multiTurn));
   }
 
   els.canvas.innerHTML = parts.join("");
+
+  if (multiTurn) {
+    bindTurnNavBar(primary.turns);
+  }
 
   // Bind row clicks for the inspector
   els.canvas.querySelectorAll("tr[data-call-id]").forEach((row) => {
@@ -387,7 +414,7 @@ function renderReport() {
   }
 }
 
-function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
+function renderTurnHtml(turn, byId, root, callLookup, msgLookup, collapsible = false) {
   const s = turn.summary || {};
   const counts = [];
   counts.push(`${s.tool_call_count || 0} calls`);
@@ -444,14 +471,19 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
     }
   }
 
+  const isCollapsed = collapsible && state.collapsedTurns.has(turn.id);
   const html = [];
-  html.push(`<section class="turn">`);
+  html.push(`<section class="turn${isCollapsed ? " collapsed" : ""}" data-turn-id="${esc(turn.id)}" data-turn-index="${turn.turn_index}">`);
   html.push(`
-    <div class="turn-header">
-      <h2 class="turn-prompt">Turn ${turn.turn_index}: ${esc(oneLine(turn.prompt_text) || "(empty prompt)")}</h2>
+    <div class="turn-header${collapsible ? " collapsible" : ""}" data-toggle-turn="${esc(turn.id)}">
+      <div class="turn-title-wrap">
+        ${collapsible ? `<span class="turn-chevron">${isCollapsed ? "▸" : "▾"}</span>` : ""}
+        <h2 class="turn-prompt">Turn ${turn.turn_index}: ${esc(oneLine(turn.prompt_text) || "(empty prompt)")}</h2>
+      </div>
       <div class="turn-counts">${counts.join(" · ")}</div>
     </div>
   `);
+  html.push(`<div class="turn-body${isCollapsed ? " hidden" : ""}">`);
 
   if (flags.length > 0) {
     const warnOnly = flags.every((f) => f.level === "warn");
@@ -587,8 +619,145 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
     `);
   }
 
-  html.push(`</section>`);
+  html.push(`</div></section>`);
   return html.join("");
+}
+
+function renderTurnNavBar(turns) {
+  const allCollapsed = turns.every((t) => state.collapsedTurns.has(t.id));
+  const opts = turns
+    .map((t) => {
+      const sm = t.summary || {};
+      const badges = [];
+      if (sm.oob_paths?.length) badges.push(`${sm.oob_paths.length} OOB`);
+      if (sm.flagged_search_count) badges.push(`${sm.flagged_search_count} flagged`);
+      if (sm.denied_count) badges.push(`${sm.denied_count} denied`);
+      const suffix = badges.length ? ` [${badges.join(", ")}]` : "";
+      const prompt = oneLine(t.prompt_text || "(empty)").slice(0, 60);
+      const sel = t.turn_index === state.activeTurnIndex ? " selected" : "";
+      return `<option value="${t.turn_index}"${sel}>Turn ${t.turn_index}/${turns.length} (${sm.tool_call_count || 0} calls)${esc(suffix)} — ${esc(prompt)}</option>`;
+    })
+    .join("");
+
+  return `
+    <div class="turn-nav-bar" id="turn-nav-bar">
+      <div class="turn-nav-group">
+        <button type="button" class="btn" id="turn-first" title="First turn">First</button>
+        <button type="button" class="btn" id="turn-prev" title="Previous turn ([)">Prev</button>
+        <select class="turn-select" id="turn-select" aria-label="Jump to turn">${opts}</select>
+        <button type="button" class="btn" id="turn-next" title="Next turn (])">Next</button>
+        <button type="button" class="btn" id="turn-last" title="Last turn">Last</button>
+      </div>
+      <button type="button" class="btn" id="toggle-all-turns">${allCollapsed ? "Expand all" : "Collapse all"}</button>
+    </div>
+  `;
+}
+
+function bindTurnNavBar(turns) {
+  const select = document.getElementById("turn-select");
+  const firstBtn = document.getElementById("turn-first");
+  const prevBtn = document.getElementById("turn-prev");
+  const nextBtn = document.getElementById("turn-next");
+  const lastBtn = document.getElementById("turn-last");
+  const toggleAllBtn = document.getElementById("toggle-all-turns");
+
+  if (select) {
+    select.addEventListener("change", () => jumpToTurn(Number(select.value)));
+  }
+  if (firstBtn) firstBtn.addEventListener("click", () => jumpToTurn(turns[0].turn_index));
+  if (prevBtn) prevBtn.addEventListener("click", () => stepTurn(-1));
+  if (nextBtn) nextBtn.addEventListener("click", () => stepTurn(1));
+  if (lastBtn) lastBtn.addEventListener("click", () => jumpToTurn(turns[turns.length - 1].turn_index));
+
+  if (toggleAllBtn) {
+    toggleAllBtn.addEventListener("click", () => {
+      const allCollapsed = turns.every((t) => state.collapsedTurns.has(t.id));
+      if (allCollapsed) {
+        for (const t of turns) state.collapsedTurns.delete(t.id);
+      } else {
+        for (const t of turns) state.collapsedTurns.add(t.id);
+      }
+      els.canvas.querySelectorAll("section.turn[data-turn-id]").forEach((sec) => {
+        const tid = sec.dataset.turnId;
+        const collapsed = state.collapsedTurns.has(tid);
+        sec.classList.toggle("collapsed", collapsed);
+        const body = sec.querySelector(".turn-body");
+        if (body) body.classList.toggle("hidden", collapsed);
+        const chev = sec.querySelector(".turn-chevron");
+        if (chev) chev.textContent = collapsed ? "▸" : "▾";
+      });
+      toggleAllBtn.textContent = allCollapsed ? "Collapse all" : "Expand all";
+    });
+  }
+
+  els.canvas.querySelectorAll(".turn-header.collapsible[data-toggle-turn]").forEach((hdr) => {
+    hdr.addEventListener("click", () => {
+      const tid = hdr.dataset.toggleTurn;
+      const sec = hdr.closest("section.turn");
+      if (!sec) return;
+      const nowCollapsed = !state.collapsedTurns.has(tid);
+      if (nowCollapsed) state.collapsedTurns.add(tid);
+      else state.collapsedTurns.delete(tid);
+      sec.classList.toggle("collapsed", nowCollapsed);
+      const body = sec.querySelector(".turn-body");
+      if (body) body.classList.toggle("hidden", nowCollapsed);
+      const chev = sec.querySelector(".turn-chevron");
+      if (chev) chev.textContent = nowCollapsed ? "▸" : "▾";
+      if (toggleAllBtn) {
+        const allCollapsed = turns.every((t) => state.collapsedTurns.has(t.id));
+        toggleAllBtn.textContent = allCollapsed ? "Expand all" : "Collapse all";
+      }
+    });
+  });
+}
+
+function stepTurn(delta) {
+  const turns = state.report?.sessions?.[0]?.turns || [];
+  if (state.lastOnly || state.activeView !== "timeline" || turns.length <= 1) return;
+  const curIdx = turns.findIndex((t) => t.turn_index === state.activeTurnIndex);
+  const nextPos = Math.max(0, Math.min(turns.length - 1, (curIdx === -1 ? 0 : curIdx) + delta));
+  jumpToTurn(turns[nextPos].turn_index);
+}
+
+function jumpToTurn(turnIndex) {
+  state.activeTurnIndex = turnIndex;
+  const select = document.getElementById("turn-select");
+  if (select) select.value = String(turnIndex);
+
+  const sec = els.canvas.querySelector(`section.turn[data-turn-index="${turnIndex}"]`);
+  if (!sec) return;
+  const tid = sec.dataset.turnId;
+  if (tid && state.collapsedTurns.has(tid)) {
+    state.collapsedTurns.delete(tid);
+    sec.classList.remove("collapsed");
+    const body = sec.querySelector(".turn-body");
+    if (body) body.classList.remove("hidden");
+    const chev = sec.querySelector(".turn-chevron");
+    if (chev) chev.textContent = "▾";
+  }
+  sec.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function syncActiveTurnOnScroll() {
+  const select = document.getElementById("turn-select");
+  if (!select) return;
+  const canvasTop = els.canvas.getBoundingClientRect().top + 56;
+  const sections = els.canvas.querySelectorAll("section.turn[data-turn-index]");
+  let current = null;
+  for (const sec of sections) {
+    if (sec.getBoundingClientRect().top <= canvasTop) {
+      current = Number(sec.dataset.turnIndex);
+    } else {
+      break;
+    }
+  }
+  if (current == null && sections.length > 0) {
+    current = Number(sections[0].dataset.turnIndex);
+  }
+  if (current != null && current !== state.activeTurnIndex) {
+    state.activeTurnIndex = current;
+    select.value = String(current);
+  }
 }
 
 function renderCallRow(c, isSub, root) {

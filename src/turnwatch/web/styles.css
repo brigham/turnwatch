@@ -792,3 +792,79 @@ html, body {
   color: var(--text-muted);
   margin-bottom: 4px;
 }
+
+/* Sticky turn navigation bar (All turns mode) */
+.turn-nav-bar {
+  position: sticky;
+  top: -16px;
+  z-index: 10;
+  margin: -16px -20px 14px;
+  padding: 6px 20px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.turn-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.turn-select {
+  height: 28px;
+  max-width: 460px;
+  min-width: 180px;
+  flex: 1;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.turn {
+  scroll-margin-top: 48px;
+}
+
+.turn-header.collapsible {
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 6px;
+  margin: -4px -6px 8px;
+  border-radius: 4px;
+}
+
+.turn-header.collapsible:hover {
+  background: var(--bg-hover);
+}
+
+.turn.collapsed {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+
+.turn.collapsed .turn-header.collapsible {
+  margin-bottom: 0;
+}
+
+.turn-chevron {
+  display: inline-block;
+  width: 14px;
+  color: var(--text-faint);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.turn-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
