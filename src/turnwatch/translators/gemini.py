@@ -93,6 +93,7 @@ class GeminiTranslator:
         tracker: SchemaTracker | None = None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         uri = candidate.uri
         try:
@@ -110,10 +111,22 @@ class GeminiTranslator:
         path = Path(uri)
         if path.suffix == ".json":
             return self._ingest_json_file(
-                uri, st, source_id, store, tracker, include_outputs=include_outputs
+                uri,
+                st,
+                source_id,
+                store,
+                tracker,
+                include_outputs=include_outputs,
+                include_thinking=include_thinking,
             )
         return self._ingest_jsonl_file(
-            uri, st, source_id, store, tracker, include_outputs=include_outputs
+            uri,
+            st,
+            source_id,
+            store,
+            tracker,
+            include_outputs=include_outputs,
+            include_thinking=include_thinking,
         )
 
     def _ingest_json_file(
@@ -125,6 +138,7 @@ class GeminiTranslator:
         tracker: SchemaTracker | None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         raw = Path(uri).read_text(encoding="utf-8", errors="replace")
         try:
@@ -154,6 +168,7 @@ class GeminiTranslator:
             store=store,
             tracker=tracker,
             include_outputs=include_outputs,
+            include_thinking=include_thinking,
         )
         if tracker is not None:
             tracker.collect(doc, "session_json")
@@ -168,6 +183,7 @@ class GeminiTranslator:
         tracker: SchemaTracker | None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         # Reconstruct patched message stream (handling `message_update` and `$set` patches)
         raw_bytes = Path(uri).read_bytes()
@@ -267,6 +283,7 @@ class GeminiTranslator:
             store=store,
             tracker=tracker,
             include_outputs=include_outputs,
+            include_thinking=include_thinking,
         )
         if tracker is not None:
             for hrec in header_recs:
@@ -288,6 +305,7 @@ class GeminiTranslator:
         store: CanonicalStore,
         tracker: SchemaTracker | None,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> str:
         session_id = f"{self.name}:{native_sid}"
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -360,11 +378,30 @@ class GeminiTranslator:
                     resp_text = _extract_gemini_text(msg.get("content"))
                     msg_native_id = msg.get("id")
                     tokens = msg.get("tokens")
+                    raw_thoughts = msg.get("thoughts") if include_thinking else None
                     ignore(
                         "Gemini assistant thinking text",
                         msg,
                         "thoughts",
                     )
+
+                    if include_thinking and raw_thoughts is not None:
+                        th_txt = cap_output(_extract_gemini_thoughts(raw_thoughts), max_chars=32_768)
+                        if th_txt and th_txt.strip():
+                            msg_seq += 1
+                            store.upsert_assistant_message(
+                                AssistantMessageRecord(
+                                    id=f"{session_id}:msg:{msg_seq}",
+                                    session_id=session_id,
+                                    turn_id=current_turn_id,
+                                    seq=msg_seq,
+                                    after_tool_seq=tool_seq,
+                                    kind="thinking",
+                                    native_id=str(msg_native_id) if msg_native_id else None,
+                                    text=th_txt.strip(),
+                                    created_at=ts if isinstance(ts, str) else None,
+                                )
+                            )
 
                     if isinstance(tokens, dict):
                         usage_key = str(msg_native_id) if msg_native_id else f"m-{msg_seq}"
@@ -518,6 +555,26 @@ def _extract_gemini_text(content: Any) -> str:
                     ignore("Gemini text content part type", item, "type")
                 else:
                     ignore_all("Non-text Gemini content part", item)
+        return "\n".join(parts)
+    return ""
+
+
+def _extract_gemini_thoughts(thoughts: Any) -> str:
+    if isinstance(thoughts, str):
+        return thoughts
+    if isinstance(thoughts, list):
+        parts: list[str] = []
+        for item in thoughts:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                subj = item.get("subject")
+                desc = item.get("description") or item.get("text")
+                ignore_all("Gemini thought object fields", item)
+                if subj and desc:
+                    parts.append(f"{subj}: {desc}")
+                elif desc:
+                    parts.append(str(desc))
         return "\n".join(parts)
     return ""
 

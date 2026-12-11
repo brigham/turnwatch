@@ -95,6 +95,7 @@ def _serialize_turn(audited: AuditedTurn) -> dict[str, Any]:
                 "id": m.id,
                 "seq": m.seq,
                 "after_tool_seq": m.after_tool_seq,
+                "kind": m.kind,
                 "phase": m.phase,
                 "text": m.text,
                 "created_at": m.created_at,

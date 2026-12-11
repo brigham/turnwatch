@@ -344,11 +344,12 @@ class CanonicalStore:
         self.conn.execute(
             """
             INSERT INTO assistant_messages (
-                id, session_id, turn_id, seq, after_tool_seq, native_id, phase, text, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                id, session_id, turn_id, seq, after_tool_seq, kind, native_id, phase, text, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 turn_id = COALESCE(excluded.turn_id, assistant_messages.turn_id),
                 after_tool_seq = excluded.after_tool_seq,
+                kind = excluded.kind,
                 native_id = COALESCE(excluded.native_id, assistant_messages.native_id),
                 phase = COALESCE(excluded.phase, assistant_messages.phase),
                 text = excluded.text,
@@ -360,6 +361,7 @@ class CanonicalStore:
                 msg.turn_id,
                 msg.seq,
                 msg.after_tool_seq,
+                msg.kind,
                 msg.native_id,
                 msg.phase,
                 msg.text,
@@ -698,6 +700,7 @@ def _row_to_assistant_message(r: sqlite3.Row) -> AssistantMessageRecord:
         turn_id=r["turn_id"],
         seq=r["seq"],
         after_tool_seq=r["after_tool_seq"],
+        kind=r["kind"],
         native_id=r["native_id"],
         phase=r["phase"],
         text=r["text"],

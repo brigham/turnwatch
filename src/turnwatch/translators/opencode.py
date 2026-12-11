@@ -206,6 +206,7 @@ class OpenCodeTranslator:
         tracker: SchemaTracker | None = None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         db_path, schema_ver, target_sid = _parse_uri(candidate.uri, candidate.native_id)
         if not db_path or not target_sid:
@@ -236,7 +237,14 @@ class OpenCodeTranslator:
             if schema_ver == "v2" and "session_v2" in tables:
                 return self._ingest_v2(conn, db_path, st, target_sid, store, tracker)
             return self._ingest_v1(
-                conn, db_path, st, target_sid, store, tracker, include_outputs=include_outputs
+                conn,
+                db_path,
+                st,
+                target_sid,
+                store,
+                tracker,
+                include_outputs=include_outputs,
+                include_thinking=include_thinking,
             )
         finally:
             conn.close()
@@ -251,6 +259,7 @@ class OpenCodeTranslator:
         tracker: SchemaTracker | None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         session_cols = {
             r[1] for r in conn.execute("PRAGMA table_info(session)").fetchall()
@@ -606,6 +615,26 @@ class OpenCodeTranslator:
                                         )
                                     )
                                 ignore("OpenCode assistant text part metadata", pdata, "time", "synthetic", "ignored", "metadata")
+
+                            elif ptype == "reasoning":
+                                if include_thinking:
+                                    th_txt = cap_output(pdata.get("text"), max_chars=32_768)
+                                    if th_txt and th_txt.strip():
+                                        msg_seq += 1
+                                        store.upsert_assistant_message(
+                                            AssistantMessageRecord(
+                                                id=f"{session_id}:msg:{msg_seq}",
+                                                session_id=session_id,
+                                                turn_id=current_turn_id,
+                                                seq=msg_seq,
+                                                after_tool_seq=tool_seq,
+                                                kind="thinking",
+                                                native_id=str(pr["id"]),
+                                                text=th_txt.strip(),
+                                                created_at=_ms_to_iso(pr["time_created"]),
+                                            )
+                                        )
+                                ignore_all("OpenCode reasoning part metadata", pdata)
 
                             elif ptype == "compaction" or ptype in _IGNORED_PART_TYPES:
                                 ignore_all("Non-tool assistant part", pdata)

@@ -20,6 +20,7 @@ ToolStatus = Literal["pending", "ok", "error", "unknown"]
 FileMode = Literal["read", "write", "create", "delete", "rename", "list", "search"]
 NetworkKind = Literal["web_search", "web_fetch", "other"]
 Confidence = Literal["exact", "inferred"]
+AssistantMessageKind = Literal["response", "thinking"]
 
 
 @dataclass(slots=True)
@@ -123,6 +124,7 @@ class AssistantMessageRecord:
     seq: int
     after_tool_seq: int
     text: str
+    kind: AssistantMessageKind = "response"
     native_id: str | None = None
     phase: str | None = None
     created_at: str | None = None

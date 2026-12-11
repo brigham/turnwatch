@@ -130,6 +130,7 @@ class AntigravityTranslator:
         tracker: SchemaTracker | None = None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         uri = candidate.uri
         try:
@@ -263,6 +264,7 @@ class AntigravityTranslator:
                     if isinstance(model, str) and model:
                         session_model = model
                     resp_text = _extract_text(rec.get("content"))
+                    raw_thinking = rec.get("thinking") if include_thinking else None
                     in_toks = rec.get("input_tokens")
                     out_toks = rec.get("output_tokens")
                     cache_toks = rec.get("cache_read_tokens")
@@ -271,6 +273,24 @@ class AntigravityTranslator:
                         rec,
                         "thinking",
                     )
+
+                    if include_thinking and isinstance(raw_thinking, str) and raw_thinking.strip():
+                        th_txt = cap_output(raw_thinking, max_chars=32_768)
+                        if th_txt and th_txt.strip():
+                            msg_seq += 1
+                            store.upsert_assistant_message(
+                                AssistantMessageRecord(
+                                    id=f"{session_id}:msg:{msg_seq}",
+                                    session_id=session_id,
+                                    turn_id=current_turn_id,
+                                    seq=msg_seq,
+                                    after_tool_seq=tool_seq,
+                                    kind="thinking",
+                                    native_id=str(step_index) if step_index is not None else None,
+                                    text=th_txt.strip(),
+                                    created_at=ts if isinstance(ts, str) else None,
+                                )
+                            )
 
                     if any(isinstance(v, (int, float)) and v for v in (in_toks, out_toks, cache_toks)):
                         step_key = str(step_index) if step_index is not None else f"m-{msg_seq}"

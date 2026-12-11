@@ -38,6 +38,7 @@ class VisualizerState:
         custom_dirs: Sequence[Path] = (),
         poll_interval: float = 0.5,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> None:
         self.store = store
         self.base_policy = base_policy
@@ -45,6 +46,7 @@ class VisualizerState:
         self.custom_dirs = tuple(custom_dirs)
         self.poll_interval = poll_interval
         self.default_include_outputs = include_outputs
+        self.default_include_thinking = include_thinking
 
         self._lock = threading.RLock()
         self._candidates: list[SourceCandidate] = []
@@ -52,6 +54,7 @@ class VisualizerState:
         self._last_discovery: float = 0.0
         self._watched_mtimes: dict[str, tuple[int, int]] = {}
         self._ingested_with_outputs: set[str] = set()
+        self._ingested_with_thinking: set[str] = set()
         self._subscribers: set[queue.Queue[dict[str, Any]]] = set()
         self._sub_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -146,10 +149,14 @@ class VisualizerState:
         extra_domains: tuple[str, ...],
         flag_patterns: tuple[str, ...],
         include_outputs: bool | None = None,
+        include_thinking: bool | None = None,
     ) -> dict[str, Any]:
         cands = self.refresh_discovery()
         want_outputs = (
             self.default_include_outputs if include_outputs is None else include_outputs
+        )
+        want_thinking = (
+            self.default_include_thinking if include_thinking is None else include_thinking
         )
         with self._lock:
             chosen: SourceCandidate | None = None
@@ -170,15 +177,28 @@ class VisualizerState:
                 chosen = cands[0]
 
             if chosen is not None:
-                if want_outputs and chosen.uri not in self._ingested_with_outputs:
-                    # Re-ingest from start if outputs were previously skipped
+                needs_reingest = (
+                    (want_outputs and chosen.uri not in self._ingested_with_outputs)
+                    or (want_thinking and chosen.uri not in self._ingested_with_thinking)
+                )
+                if needs_reingest:
+                    # Re-ingest from start if outputs or thinking were previously skipped
                     self.store.reset_source_cursor(chosen.harness, chosen.uri)
                     for sub_uri in chosen.related_uris:
                         self.store.reset_source_cursor(chosen.harness, sub_uri)
                 tr = get_translator(chosen.harness)
-                affected = tr.ingest(chosen, self.store, include_outputs=want_outputs)
-                if want_outputs:
+                eff_outputs = want_outputs or chosen.uri in self._ingested_with_outputs
+                eff_thinking = want_thinking or chosen.uri in self._ingested_with_thinking
+                affected = tr.ingest(
+                    chosen,
+                    self.store,
+                    include_outputs=eff_outputs,
+                    include_thinking=eff_thinking,
+                )
+                if eff_outputs:
                     self._ingested_with_outputs.add(chosen.uri)
+                if eff_thinking:
+                    self._ingested_with_thinking.add(chosen.uri)
                 if target_sid is None:
                     if not affected:
                         raise KeyError(f"No session records parsed from {chosen.uri}")
@@ -228,6 +248,7 @@ class VisualizerState:
                 "flagged_search_patterns": list(self.base_policy.flagged_search_patterns),
                 "rollup_subagents": self.base_policy.rollup_subagents,
                 "include_outputs": self.default_include_outputs,
+                "include_thinking": self.default_include_thinking,
             },
         }
 
@@ -285,7 +306,16 @@ class VisualizerState:
                     self.default_include_outputs
                     or cand.uri in self._ingested_with_outputs
                 )
-                affected = tr.ingest(cand, self.store, include_outputs=want_out)
+                want_th = (
+                    self.default_include_thinking
+                    or cand.uri in self._ingested_with_thinking
+                )
+                affected = tr.ingest(
+                    cand,
+                    self.store,
+                    include_outputs=want_out,
+                    include_thinking=want_th,
+                )
                 if affected:
                     self._broadcast(
                         {
@@ -430,6 +460,9 @@ def create_server(
             include_outputs = _qs_bool(
                 qs, "include_outputs", default=state.default_include_outputs
             )
+            include_thinking = _qs_bool(
+                qs, "include_thinking", default=state.default_include_thinking
+            )
 
             try:
                 payload = state.audit_payload(
@@ -442,6 +475,7 @@ def create_server(
                     extra_domains=extra_domains,
                     flag_patterns=flag_patterns,
                     include_outputs=include_outputs,
+                    include_thinking=include_thinking,
                 )
                 self._send_json(HTTPStatus.OK, payload)
             except MissingRootError as exc:

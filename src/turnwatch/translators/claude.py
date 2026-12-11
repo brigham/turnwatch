@@ -131,6 +131,7 @@ class ClaudeTranslator:
         tracker: SchemaTracker | None = None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         """Incrementally ingest a Claude Code session JSONL and any linked subagent files."""
         affected: list[str] = []
@@ -141,6 +142,7 @@ class ClaudeTranslator:
             store=store,
             tracker=tracker,
             include_outputs=include_outputs,
+            include_thinking=include_thinking,
             parent_session_id=None,
             parent_turn_id=None,
             parent_tool_call_id=None,
@@ -159,6 +161,7 @@ class ClaudeTranslator:
                 store=store,
                 tracker=tracker,
                 include_outputs=include_outputs,
+                include_thinking=include_thinking,
                 parent_session_id=parent_session_id,
                 parent_turn_id=parent_turn_id,
                 parent_tool_call_id=parent_call_id,
@@ -177,6 +180,7 @@ class ClaudeTranslator:
         store: CanonicalStore,
         tracker: SchemaTracker | None,
         include_outputs: bool,
+        include_thinking: bool,
         parent_session_id: str | None,
         parent_turn_id: str | None,
         parent_tool_call_id: str | None,
@@ -539,6 +543,26 @@ class ClaudeTranslator:
                                         )
                                     )
                                 ignore("Claude text block metadata", block, "citations")
+                                continue
+                            if btype == "thinking":
+                                if include_thinking:
+                                    th_txt = cap_output(block.get("thinking"), max_chars=32_768)
+                                    if th_txt and th_txt.strip():
+                                        msg_seq += 1
+                                        store.upsert_assistant_message(
+                                            AssistantMessageRecord(
+                                                id=f"{session_id}:msg:{msg_seq}",
+                                                session_id=session_id,
+                                                turn_id=current_turn_id,
+                                                seq=msg_seq,
+                                                after_tool_seq=tool_seq,
+                                                kind="thinking",
+                                                native_id=str(msg.get("id")) if msg.get("id") else None,
+                                                text=th_txt.strip(),
+                                                created_at=ts if isinstance(ts, str) else None,
+                                            )
+                                        )
+                                ignore_all("Claude thinking block metadata/signature", block)
                                 continue
                             if btype != "tool_use":
                                 ignore_all("Non-tool assistant content block (thinking/etc.)", block)

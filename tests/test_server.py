@@ -42,12 +42,13 @@ class VisualizerServerTests(unittest.TestCase):
                 "message": {
                     "model": "claude-sonnet-4-5",
                     "content": [
+                        {"type": "thinking", "thinking": "Let me think carefully about main.py"},
                         {
                             "type": "tool_use",
                             "id": "tu_1",
                             "name": "Read",
                             "input": {"file_path": str(repo / "main.py")},
-                        }
+                        },
                     ],
                 },
             },
@@ -101,10 +102,11 @@ class VisualizerServerTests(unittest.TestCase):
                 )
                 self.assertEqual(payload["schema_version"], "1.0")
                 self.assertEqual(len(payload["sessions"][0]["turns"]), 1)
-                # Off by default -> output_text is None
+                # Off by default -> output_text is None and thinking blocks are omitted
                 self.assertIsNone(payload["sessions"][0]["turns"][0]["tool_calls"][0]["output_text"])
+                self.assertEqual(payload["sessions"][0]["turns"][0]["assistant_messages"], [])
 
-                # Toggling include_outputs=True re-ingests and populates output_text
+                # Toggling include_outputs=True and include_thinking=True re-ingests cleanly
                 payload_out = state.audit_payload(
                     session_id=sid,
                     last_only=True,
@@ -115,11 +117,16 @@ class VisualizerServerTests(unittest.TestCase):
                     extra_domains=(),
                     flag_patterns=(),
                     include_outputs=True,
+                    include_thinking=True,
                 )
                 self.assertEqual(
                     payload_out["sessions"][0]["turns"][0]["tool_calls"][0]["output_text"],
                     "SECRET_OUTPUT_LINE",
                 )
+                msgs = payload_out["sessions"][0]["turns"][0]["assistant_messages"]
+                self.assertEqual(len(msgs), 1)
+                self.assertEqual(msgs[0]["kind"], "thinking")
+                self.assertIn("think carefully", msgs[0]["text"])
 
                 # Subscribe to SSE queue, append a 2nd turn, and run one poll tick
                 q = state.subscribe()

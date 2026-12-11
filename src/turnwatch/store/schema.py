@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
     turn_id        TEXT REFERENCES turns(id) ON DELETE CASCADE,
     seq            INTEGER NOT NULL,
     after_tool_seq INTEGER NOT NULL DEFAULT 0,
+    kind           TEXT NOT NULL DEFAULT 'response' CHECK (kind IN ('response', 'thinking')),
     native_id      TEXT,
     phase          TEXT,
     text           TEXT NOT NULL,

@@ -31,6 +31,7 @@ class HarnessTranslator(Protocol):
         tracker: SchemaTracker | None = None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         """Incrementally ingest from saved cursor to EOF; return affected session_ids."""
         ...

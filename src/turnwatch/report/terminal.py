@@ -98,9 +98,19 @@ def _render_turn(
                 lines.append(_format_tool_call(ac, indent="    "))
 
     if turn.assistant_messages:
-        final_msg = turn.assistant_messages[-1]
-        extra = f" (+{len(turn.assistant_messages) - 1} earlier)" if len(turn.assistant_messages) > 1 else ""
-        lines.append(f"Response{extra}: {_one_line(final_msg.text, 160)}")
+        responses = [m for m in turn.assistant_messages if m.kind != "thinking"]
+        thinking_count = len(turn.assistant_messages) - len(responses)
+        if responses:
+            final_msg = responses[-1]
+            notes: list[str] = []
+            if len(responses) > 1:
+                notes.append(f"+{len(responses) - 1} earlier")
+            if thinking_count:
+                notes.append(f"{thinking_count} thinking")
+            extra = f" ({', '.join(notes)})" if notes else ""
+            lines.append(f"Response{extra}: {_one_line(final_msg.text, 160)}")
+        elif thinking_count:
+            lines.append(f"Thinking ({thinking_count}): {_one_line(turn.assistant_messages[-1].text, 160)}")
 
     return lines
 

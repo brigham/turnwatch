@@ -115,6 +115,7 @@ class CodexTranslator:
         tracker: SchemaTracker | None = None,
         *,
         include_outputs: bool = False,
+        include_thinking: bool = False,
     ) -> list[str]:
         uri = candidate.uri
         try:
@@ -610,8 +611,29 @@ class CodexTranslator:
                                     ended_at=ts if isinstance(ts, str) else None,
                                 )
 
-                    elif ptype in ("reasoning", "additional_tools"):
-                        ignore_all("Codex reasoning/tool-declaration response_item", payload)
+                    elif ptype == "reasoning":
+                        if include_thinking:
+                            summary = payload.get("summary")
+                            th_txt = cap_output(_extract_codex_text(summary), max_chars=32_768)
+                            if th_txt and th_txt.strip():
+                                msg_seq += 1
+                                store.upsert_assistant_message(
+                                    AssistantMessageRecord(
+                                        id=f"{session_id}:msg:{msg_seq}",
+                                        session_id=session_id,
+                                        turn_id=current_turn_id,
+                                        seq=msg_seq,
+                                        after_tool_seq=tool_seq,
+                                        kind="thinking",
+                                        native_id=str(payload.get("id")) if payload.get("id") else None,
+                                        text=th_txt.strip(),
+                                        created_at=ts if isinstance(ts, str) else None,
+                                    )
+                                )
+                        ignore_all("Codex reasoning payload (encrypted_content/summary)", payload)
+
+                    elif ptype == "additional_tools":
+                        ignore_all("Codex tool-declaration response_item", payload)
 
                     else:
                         if tracker is not None and isinstance(ptype, str):

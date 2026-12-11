@@ -114,13 +114,14 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     UNIQUE (session_id, seq)
 );
 
--- Agent text responses interleaved with tool calls within a turn
+-- Agent text responses (and optional thinking blocks with --include-thinking) interleaved with tool calls
 CREATE TABLE IF NOT EXISTS assistant_messages (
     id             TEXT PRIMARY KEY,            -- "{session_id}:msg:{seq}"
     session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     turn_id        TEXT REFERENCES turns(id) ON DELETE CASCADE,
     seq            INTEGER NOT NULL,            -- 1-based monotonic assistant message counter per session
     after_tool_seq INTEGER NOT NULL DEFAULT 0,  -- session tool_seq at emission time (for exact interleaving)
+    kind           TEXT NOT NULL DEFAULT 'response' CHECK (kind IN ('response', 'thinking')),
     native_id      TEXT,                        -- harness message ID if available
     phase          TEXT,                        -- optional: e.g. 'commentary' | 'final_answer'
     text           TEXT NOT NULL,

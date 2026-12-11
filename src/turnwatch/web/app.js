@@ -12,6 +12,7 @@ const state = {
   rootOverride: "",
   checkOobPaths: true,
   includeOutputs: false,
+  includeThinking: false,
   presets: ["package-managers"],
   availablePresets: {},
   customDomains: [],
@@ -42,6 +43,7 @@ const els = {
   rootInput: document.getElementById("root-input"),
   oobPathsToggle: document.getElementById("oob-paths-toggle"),
   includeOutputsToggle: document.getElementById("include-outputs-toggle"),
+  includeThinkingToggle: document.getElementById("include-thinking-toggle"),
   presetChecks: document.getElementById("preset-checks"),
   customDomains: document.getElementById("custom-domains"),
   flagSearches: document.getElementById("flag-searches"),
@@ -146,6 +148,7 @@ function bindEvents() {
     state.rootOverride = els.rootInput.value.trim();
     state.checkOobPaths = els.oobPathsToggle.checked;
     state.includeOutputs = els.includeOutputsToggle.checked;
+    state.includeThinking = els.includeThinkingToggle.checked;
     state.presets = Array.from(
       els.presetChecks.querySelectorAll("input[type=checkbox]:checked")
     ).map((i) => i.value);
@@ -200,6 +203,7 @@ async function loadPresets() {
   state.rootOverride = d.root || "";
   state.checkOobPaths = d.check_oob_paths !== false;
   state.includeOutputs = Boolean(d.include_outputs);
+  state.includeThinking = Boolean(d.include_thinking);
   state.presets = d.allowed_domain_presets || ["package-managers"];
   state.customDomains = d.allowed_domains || [];
   state.flagSearches = d.flagged_search_patterns || [];
@@ -208,6 +212,7 @@ async function loadPresets() {
   els.rootInput.value = state.rootOverride;
   els.oobPathsToggle.checked = state.checkOobPaths;
   els.includeOutputsToggle.checked = state.includeOutputs;
+  els.includeThinkingToggle.checked = state.includeThinking;
   els.rollupToggle.checked = state.rollup;
   els.customDomains.value = state.customDomains.join("\n");
   els.flagSearches.value = state.flagSearches.join("\n");
@@ -272,6 +277,7 @@ async function loadAudit() {
   params.set("rollup", state.rollup ? "1" : "0");
   params.set("no_oob_paths", state.checkOobPaths ? "0" : "1");
   params.set("include_outputs", state.includeOutputs ? "1" : "0");
+  params.set("include_thinking", state.includeThinking ? "1" : "0");
   if (state.rootOverride) params.set("root", state.rootOverride);
   if (state.presets.length === 0) {
     params.set("clear_presets", "1");
@@ -492,17 +498,20 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
   const mainCalls = filterCalls(turn.tool_calls || []);
   const maxMainSeq = (turn.tool_calls || []).reduce((mx, c) => Math.max(mx, c.seq || 0), 0);
 
-  // Separate final response (last assistant message after all tool calls) from intermediate commentary
+  // Separate final response (last non-thinking assistant message after all tool calls) from inline items
   let finalMsg = null;
   let inlineMsgs = [];
-  if (turnMsgs.length > 0) {
-    const last = turnMsgs[turnMsgs.length - 1];
-    if (last.after_tool_seq >= maxMainSeq && last.phase !== "commentary") {
-      finalMsg = last;
-      inlineMsgs = turnMsgs.slice(0, -1);
-    } else {
-      inlineMsgs = turnMsgs;
-    }
+  const visibleMsgs = state.includeThinking
+    ? turnMsgs
+    : turnMsgs.filter((m) => m.kind !== "thinking");
+  const lastRespIdx = visibleMsgs.findLastIndex(
+    (m) => m.kind !== "thinking" && m.after_tool_seq >= maxMainSeq && m.phase !== "commentary"
+  );
+  if (lastRespIdx !== -1) {
+    finalMsg = visibleMsgs[lastRespIdx];
+    inlineMsgs = visibleMsgs.filter((_, idx) => idx !== lastRespIdx);
+  } else {
+    inlineMsgs = visibleMsgs;
   }
   if (state.textFilter) {
     inlineMsgs = inlineMsgs.filter((m) => (m.text || "").toLowerCase().includes(state.textFilter));
@@ -545,7 +554,7 @@ function renderTurnHtml(turn, byId, root, callLookup, msgLookup) {
         html.push(renderCallRow(entry.item, false, root));
       } else {
         const m = entry.item;
-        const label = m.phase || "agent";
+        const label = m.kind === "thinking" ? "thinking" : (m.phase || "agent");
         html.push(`
           <tr class="msg-row" data-msg-id="${esc(m.id)}">
             <td class="col-seq mono"></td>
@@ -665,7 +674,10 @@ function openMessageInspector(msg) {
   state.selectedCallId = null;
   state.selectedFilePath = null;
   els.inspector.classList.remove("hidden");
-  els.inspectorTitle.textContent = msg.phase ? `Agent (${msg.phase})` : "Agent message";
+  els.inspectorTitle.textContent =
+    msg.kind === "thinking"
+      ? "Thinking"
+      : (msg.phase ? `Agent (${msg.phase})` : "Agent message");
   els.canvas.querySelectorAll("tr.selected").forEach((r) => r.classList.remove("selected"));
   const row = els.canvas.querySelector(`tr[data-msg-id="${CSS.escape(msg.id)}"]`);
   if (row) row.classList.add("selected");
