@@ -98,6 +98,7 @@ class AntigravityTranslatorTests(unittest.TestCase):
                 # With --root provided, OOB paths, prompt/metadata split, and exit-code statuses work
                 policy = AuditPolicy(root=str(repo), flagged_search_patterns=("solution",))
                 report = audit_session(store, "antigravity:conv-123", policy, last_only=True)
+                self.assertEqual(report.sessions[0].session.title, "Read SPEC.md and search web")
                 turn = report.sessions[0].turns[0]
                 self.assertEqual(turn.turn.prompt_text, "Read SPEC.md and search web")
                 meta = json.loads(turn.turn.metadata_json or "{}")

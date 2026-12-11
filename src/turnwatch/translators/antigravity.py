@@ -179,6 +179,7 @@ class AntigravityTranslator:
 
         existing_session = store.get_session(session_id)
         session_model: str | None = existing_session.model if existing_session else None
+        session_title: str | None = existing_session.title if existing_session else None
         started_at: str | None = existing_session.started_at if existing_session else None
         updated_at: str | None = existing_session.updated_at if existing_session else None
 
@@ -239,6 +240,8 @@ class AntigravityTranslator:
                     raw_prompt = _extract_text(rec.get("content"))
                     prompt_text, turn_meta = _split_user_input(raw_prompt)
                     if prompt_text.strip():
+                        if session_title is None:
+                            session_title = _make_title(prompt_text)
                         turn_index += 1
                         current_turn_id = f"{session_id}:turn:{turn_index}"
                         pending_calls.clear()
@@ -430,6 +433,7 @@ class AntigravityTranslator:
                     native_id=native_session_id,
                     source_id=source_id,
                     root_session_id=session_id,
+                    title=session_title,
                     cwd=None,
                     model=session_model,
                     started_at=started_at,
@@ -463,6 +467,35 @@ def _extract_text(content: Any) -> str:
 
 _XML_BLOCK_RE = re.compile(r"<([A-Z][A-Z0-9_]*)>\s*(.*?)\s*</\1>", re.DOTALL)
 _EXIT_CODE_RE = re.compile(r"^Command exited with code (\d+)\.", re.MULTILINE)
+
+
+def _make_title(prompt: str, max_len: int = 64) -> str:
+    one_line = " ".join(prompt.split())
+    if len(one_line) <= max_len:
+        return one_line
+    return one_line[: max_len - 1] + "…"
+
+
+def peek_session_title(uri: str, *, max_bytes: int = 16_384) -> str | None:
+    """Fast, read-only peek at the first USER_INPUT line to label an uningested session."""
+    try:
+        with open(uri, "rb") as fh:
+            chunk = fh.read(max_bytes)
+    except OSError:
+        return None
+    for raw_line in chunk.splitlines():
+        if not raw_line.strip():
+            continue
+        try:
+            rec = json.loads(raw_line.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(rec, dict) and rec.get("type") == "USER_INPUT":
+            raw_prompt = _extract_text(rec.get("content"))
+            prompt_text, _ = _split_user_input(raw_prompt)
+            if prompt_text.strip():
+                return _make_title(prompt_text)
+    return None
 
 
 def _split_user_input(raw: str) -> tuple[str, dict[str, str]]:

@@ -36,6 +36,7 @@ def _serialize_session(audited: AuditedSession) -> dict[str, Any]:
         "id": s.id,
         "harness": s.harness,
         "native_id": s.native_id,
+        "title": s.title,
         "cwd": s.cwd,
         "git_branch": s.git_branch,
         "model": s.model,

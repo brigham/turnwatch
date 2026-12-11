@@ -332,7 +332,9 @@ function renderReport() {
   const byId = new Map(report.sessions.map((s) => [s.id, s]));
   const root = report.policy?.root || primary.cwd || "";
 
-  const shortTitle = primary.cwd ? primary.cwd.split("/").filter(Boolean).pop() : primary.native_id;
+  const shortTitle = primary.cwd
+    ? primary.cwd.split("/").filter(Boolean).pop()
+    : (primary.title || primary.native_id);
   els.sessionHeading.textContent = `${shortTitle} (${primary.harness})`;
 
   const hasPending = report.sessions.some((s) =>

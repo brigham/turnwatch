@@ -21,6 +21,7 @@ from turnwatch.policy import AuditPolicy, DOMAIN_PRESETS, MissingRootError
 from turnwatch.report import export_json
 from turnwatch.store import CanonicalStore
 from turnwatch.translators import available_harnesses, discover_candidates, get_translator
+from turnwatch.translators.antigravity import peek_session_title as peek_antigravity_title
 
 DEFAULT_PORT = 61484
 DEFAULT_HOST = "127.0.0.1"
@@ -53,6 +54,7 @@ class VisualizerState:
         self._candidates_by_sid: dict[str, SourceCandidate] = {}
         self._last_discovery: float = 0.0
         self._watched_mtimes: dict[str, tuple[int, int]] = {}
+        self._label_cache: dict[tuple[str, int], str] = {}
         self._ingested_with_outputs: set[str] = set()
         self._ingested_with_thinking: set[str] = set()
         self._subscribers: set[queue.Queue[dict[str, Any]]] = set()
@@ -121,7 +123,17 @@ class VisualizerState:
             for c in cands[:limit]:
                 sid = f"{c.harness}:{c.native_id}" if c.native_id else c.uri
                 sess = self.store.get_session(sid)
-                label = _session_label(c, sess.cwd if sess else None, sess.title if sess else None)
+                title = sess.title if sess else None
+                if title is None and c.harness == "antigravity":
+                    cache_key = (c.uri, c.mtime_ns)
+                    if cache_key in self._label_cache:
+                        title = self._label_cache[cache_key]
+                    else:
+                        peeked = peek_antigravity_title(c.uri)
+                        if peeked:
+                            self._label_cache[cache_key] = peeked
+                            title = peeked
+                label = _session_label(c, sess.cwd if sess else None, title)
                 out.append(
                     {
                         "session_id": sid,
@@ -129,7 +141,7 @@ class VisualizerState:
                         "native_id": c.native_id,
                         "label": label,
                         "cwd": sess.cwd if sess else None,
-                        "title": sess.title if sess else None,
+                        "title": title,
                         "mtime_ns": c.mtime_ns,
                         "file_size": c.file_size,
                         "subagent_files": len(c.related_uris),
